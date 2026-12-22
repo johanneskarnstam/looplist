@@ -26,16 +26,18 @@ const getPriorityBadgeStyle = (priority: Priority) => {
 
 export const TodoView: React.FC = () => {
     const { t } = useTranslation();
-    const { todos, addTodo, updateTodo, toggleTodo, deleteTodo } = useApp();
+    const { todos, lists, addTodo, updateTodo, setTodoList, toggleTodo, deleteTodo } = useApp();
     const [isAdding, setIsAdding] = useState(false);
     const [newTitle, setNewTitle] = useState('');
     const [newContent, setNewContent] = useState(''); // Optional details
     const [newPriority, setNewPriority] = useState<Priority>('low');
+    const [newListId, setNewListId] = useState('');
 
     const [editingId, setEditingId] = useState<string | null>(null);
     const [editTitle, setEditTitle] = useState('');
     const [editContent, setEditContent] = useState('');
     const [editPriority, setEditPriority] = useState<Priority>('low');
+    const [editListId, setEditListId] = useState('');
 
     const [deleteModalOpen, setDeleteModalOpen] = useState(false);
     const [todoToDelete, setTodoToDelete] = useState<string | null>(null);
@@ -55,10 +57,15 @@ export const TodoView: React.FC = () => {
     const handleAdd = async (e: React.FormEvent) => {
         e.preventDefault();
         if (newTitle.trim()) {
-            await addTodo(newTitle.trim(), newContent.trim(), newPriority);
+            if (newListId) {
+                await addTodo(newTitle.trim(), newContent.trim(), newPriority, newListId);
+            } else {
+                await addTodo(newTitle.trim(), newContent.trim(), newPriority);
+            }
             setNewTitle('');
             setNewContent('');
             setNewPriority('low');
+            setNewListId('');
             setIsAdding(false);
         }
     };
@@ -68,11 +75,17 @@ export const TodoView: React.FC = () => {
         setEditTitle(todo.title);
         setEditContent(todo.content);
         setEditPriority(todo.priority);
+        setEditListId(todo.listId ?? '');
     };
 
     const handleUpdate = async (id: string) => {
         if (editTitle.trim()) {
+            const todo = todos.find((item) => item.id === id);
             await updateTodo(id, editTitle.trim(), editContent.trim(), editPriority);
+            const updatedListId = editListId || null;
+            if (todo && updatedListId !== (todo.listId ?? null)) {
+                await setTodoList(id, updatedListId);
+            }
             setEditingId(null);
         }
     };
@@ -121,6 +134,21 @@ export const TodoView: React.FC = () => {
                         className="w-full p-4 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/50 focus:ring-2 focus:ring-blue-500 outline-none transition-all resize-none"
                     />
                     <div className="flex flex-col gap-4 pt-2">
+                        {lists.length > 0 && (
+                            <label className="flex flex-col gap-1 text-sm text-gray-600 dark:text-gray-300">
+                                {t('todos.linkToList')}
+                                <select
+                                    value={newListId}
+                                    onChange={(e) => setNewListId(e.target.value)}
+                                    className="w-full p-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900"
+                                >
+                                    <option value="">{t('todos.noList')}</option>
+                                    {lists.map((list) => (
+                                        <option key={list.id} value={list.id}>{list.name}</option>
+                                    ))}
+                                </select>
+                            </label>
+                        )}
                         <div className="flex gap-2">
                             {(['low', 'medium', 'high'] as const).map((p) => (
                                 <button
@@ -182,6 +210,21 @@ export const TodoView: React.FC = () => {
                                     className="w-full p-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 focus:ring-2 focus:ring-blue-500 outline-none resize-none"
                                 />
                                 <div className="space-y-4 mt-4">
+                                    {lists.length > 0 && (
+                                        <label className="flex flex-col gap-1 text-sm text-gray-600 dark:text-gray-300">
+                                            {t('todos.linkToList')}
+                                            <select
+                                                value={editListId}
+                                                onChange={(e) => setEditListId(e.target.value)}
+                                                className="w-full p-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900"
+                                            >
+                                                <option value="">{t('todos.noList')}</option>
+                                                {lists.map((list) => (
+                                                    <option key={list.id} value={list.id}>{list.name}</option>
+                                                ))}
+                                            </select>
+                                        </label>
+                                    )}
                                     <div className="flex gap-2">
                                         {(['low', 'medium', 'high'] as const).map((p) => (
                                             <button
@@ -260,6 +303,11 @@ export const TodoView: React.FC = () => {
                                         )}>
                                             {t(`todos.priority.${todo.priority}`)}
                                         </span>
+                                        {todo.listId && lists.find((list) => list.id === todo.listId) && (
+                                            <span className="text-xs text-gray-500 dark:text-gray-400">
+                                                {t('todos.linkedList')} {lists.find((list) => list.id === todo.listId)?.name}
+                                            </span>
+                                        )}
                                     </div>
                                 </button>
 

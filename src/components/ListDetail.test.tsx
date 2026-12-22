@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { ListDetail } from './ListDetail';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
@@ -75,10 +75,12 @@ vi.mock('lucide-react', () => ({
     AlertTriangle: () => <div />,
     RefreshCw: () => <div />,
     GripVertical: () => <div data-testid="grip-vertical" />,
+    Unlink: () => <div />,
 }));
 
 const mockUpdateListItems = vi.fn();
 const mockArchiveList = vi.fn();
+const mockToggleTodo = vi.fn();
 
 describe('ListDetail', () => {
     beforeEach(() => {
@@ -177,6 +179,135 @@ describe('ListDetail', () => {
             expect.objectContaining({ id: 'i1', completed: true }), // Toggled to true
             expect.objectContaining({ id: 'i2', completed: true })
         ]));
+    });
+
+    it('resets linked completed todos by default when resetting the list', async () => {
+        const app = AppContext.useApp();
+        vi.spyOn(AppContext, 'useApp').mockReturnValue({
+            ...app,
+            todos: [{
+                id: 'todo1',
+                title: 'Water plants',
+                content: '',
+                createdAt: '2026-01-01T00:00:00.000Z',
+                priority: 'low',
+                completed: true,
+                listId: 'list1',
+            }],
+            toggleTodo: mockToggleTodo,
+        } as ReturnType<typeof AppContext.useApp>);
+
+        renderComponent();
+        fireEvent.click(screen.getByTitle('lists.reset'));
+
+        const dialog = screen.getByRole('dialog');
+        const resetTodosCheckbox = within(dialog).getByLabelText('lists.resetLinkedTodos');
+        expect(resetTodosCheckbox).toBeChecked();
+
+        fireEvent.click(within(dialog).getByText('lists.reset'));
+
+        await waitFor(() => {
+            expect(mockToggleTodo).toHaveBeenCalledWith('todo1');
+        });
+    });
+
+    it('resets only completed todos linked to the current list', async () => {
+        const app = AppContext.useApp();
+        vi.spyOn(AppContext, 'useApp').mockReturnValue({
+            ...app,
+            todos: [
+                {
+                    id: 'todo1',
+                    title: 'Water plants',
+                    content: '',
+                    createdAt: '2026-01-01T00:00:00.000Z',
+                    priority: 'low',
+                    completed: true,
+                    listId: 'list1',
+                },
+                {
+                    id: 'todo2',
+                    title: 'Take out trash',
+                    content: '',
+                    createdAt: '2026-01-01T00:00:00.000Z',
+                    priority: 'low',
+                    completed: false,
+                    listId: 'list1',
+                },
+                {
+                    id: 'todo3',
+                    title: 'Buy tickets',
+                    content: '',
+                    createdAt: '2026-01-01T00:00:00.000Z',
+                    priority: 'low',
+                    completed: true,
+                    listId: 'list2',
+                },
+            ],
+            toggleTodo: mockToggleTodo,
+        } as ReturnType<typeof AppContext.useApp>);
+
+        renderComponent();
+        fireEvent.click(screen.getByTitle('lists.reset'));
+        const dialog = screen.getByRole('dialog');
+        fireEvent.click(within(dialog).getByText('lists.reset'));
+
+        await waitFor(() => {
+            expect(mockToggleTodo).toHaveBeenCalledTimes(1);
+            expect(mockToggleTodo).toHaveBeenCalledWith('todo1');
+        });
+    });
+
+    it('allows opting out of resetting linked todos', async () => {
+        const app = AppContext.useApp();
+        vi.spyOn(AppContext, 'useApp').mockReturnValue({
+            ...app,
+            todos: [{
+                id: 'todo1',
+                title: 'Water plants',
+                content: '',
+                createdAt: '2026-01-01T00:00:00.000Z',
+                priority: 'low',
+                completed: true,
+                listId: 'list1',
+            }],
+            toggleTodo: mockToggleTodo,
+        } as ReturnType<typeof AppContext.useApp>);
+
+        renderComponent();
+        fireEvent.click(screen.getByTitle('lists.reset'));
+
+        const dialog = screen.getByRole('dialog');
+        const resetTodosCheckbox = within(dialog).getByLabelText('lists.resetLinkedTodos');
+        fireEvent.click(resetTodosCheckbox);
+        expect(resetTodosCheckbox).not.toBeChecked();
+        fireEvent.click(within(dialog).getByText('lists.reset'));
+
+        await waitFor(() => {
+            expect(mockUpdateListItems).toHaveBeenCalled();
+        });
+        expect(mockToggleTodo).not.toHaveBeenCalled();
+    });
+
+    it('does not offer to reset linked todos if none are completed', () => {
+        const app = AppContext.useApp();
+        vi.spyOn(AppContext, 'useApp').mockReturnValue({
+            ...app,
+            todos: [{
+                id: 'todo1',
+                title: 'Water plants',
+                content: '',
+                createdAt: '2026-01-01T00:00:00.000Z',
+                priority: 'low',
+                completed: false,
+                listId: 'list1',
+            }],
+        } as ReturnType<typeof AppContext.useApp>);
+
+        renderComponent();
+        fireEvent.click(screen.getByTitle('lists.reset'));
+
+        expect(screen.queryByLabelText('lists.resetLinkedTodos')).toBeNull();
     });
 
     it('toggles item 3-stage unresolved -> prepared -> completed', async () => {

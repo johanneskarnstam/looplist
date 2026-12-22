@@ -12,6 +12,7 @@ import { Modal } from './Modal';
 import { ImportFromListModal } from './ImportFromListModal';
 import { ExportListModal } from './ExportListModal';
 import { ImportJsonToListModal } from './ImportJsonToListModal';
+import { ListTodoSection } from './ListTodoSection';
 import geminiIconUrl from '../assets/gemini.svg';
 import { sortAndFilterItems, groupItemsBySection, type SortMode } from '../utils/itemUtils';
 import { toLocalISOString, getNextFullHour, buildGoogleCalendarUrl } from '../utils/calendarUtils';
@@ -155,11 +156,12 @@ const SortableSectionItem: React.FC<SortableSectionItemProps> = ({
 export const ListDetail: React.FC = React.memo(() => {
     const { t } = useTranslation();
     const { listId } = useParams<{ listId: string }>();
-    const { lists, updateListItems, deleteItem, updateListName, updateListSettings, updateListAccess, archiveList, addSection, updateSection, deleteSection, reorderSections, deleteList, importItemsFromList, importJsonToList } = useApp();
+    const { lists, todos, toggleTodo, updateListItems, deleteItem, updateListName, updateListSettings, updateListAccess, archiveList, addSection, updateSection, deleteSection, reorderSections, deleteList, importItemsFromList, importJsonToList } = useApp();
     const [newItemText, setNewItemText] = useState('');
     const [showAddItemField, setShowAddItemField] = useState(false);
     const [hideActionButtons, setHideActionButtons] = useState(false);
     const [uncheckModalOpen, setUncheckModalOpen] = useState(false);
+    const [resetLinkedTodos, setResetLinkedTodos] = useState(true);
     const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
     const [isEditingTitle, setIsEditingTitle] = useState(false);
     const [editedTitle, setEditedTitle] = useState('');
@@ -496,6 +498,11 @@ export const ListDetail: React.FC = React.memo(() => {
      * In normal mode: unresolved <-> completed
      * In three-stage mode: unresolved -> prepared -> completed -> unresolved
      */
+    const openUncheckModal = () => {
+        setResetLinkedTodos(true);
+        setUncheckModalOpen(true);
+    };
+
     const handleToggle = async (itemId: string) => {
         const newItems = list.items.map(item => {
             if (item.id !== itemId) return item;
@@ -533,7 +540,7 @@ export const ListDetail: React.FC = React.memo(() => {
         const allCompleted = newItems.every(item => item.completed);
         const isResettable = list.settings?.isResettable ?? true;
         if (allCompleted && newItems.length > 0 && isResettable) {
-            setUncheckModalOpen(true);
+            openUncheckModal();
         }
     };
 
@@ -551,6 +558,12 @@ export const ListDetail: React.FC = React.memo(() => {
     const confirmUncheckAll = async () => {
         const newItems = list.items.map(item => ({ ...item, completed: false, state: 'unresolved' as const }));
         await updateListItems(list.id, newItems);
+        const completedLinkedTodos = (todos ?? []).filter(
+            (todo) => todo.listId === list.id && todo.completed
+        );
+        if (resetLinkedTodos) {
+            await Promise.all(completedLinkedTodos.map((todo) => toggleTodo(todo.id)));
+        }
         setUncheckModalOpen(false);
     };
 
@@ -811,7 +824,7 @@ export const ListDetail: React.FC = React.memo(() => {
                                     <div className="flex flex-col items-center gap-1">
                                         <button
                                             type="button"
-                                            onClick={() => setUncheckModalOpen(true)}
+                                            onClick={openUncheckModal}
                                             disabled={!list.items.some(item => item.completed)}
                                             className="p-3 bg-orange-50 dark:bg-orange-900/10 hover:bg-orange-100 dark:hover:bg-orange-900/20 rounded-xl transition-colors text-orange-600 dark:text-orange-400 disabled:opacity-40 disabled:cursor-not-allowed"
                                             title={t('lists.reset', 'Återställ')}
@@ -1197,6 +1210,8 @@ export const ListDetail: React.FC = React.memo(() => {
                 return sectionsList;
             })()}
 
+            <ListTodoSection key={list.id} listId={list.id} />
+
             {/* Completed Items Accordion (when hideCompleted is active) */}
             {list.settings?.hideCompleted && completedItems.length > 0 && (
                 <div className="mt-8 pt-4 border-t border-gray-100 dark:border-gray-800">
@@ -1238,7 +1253,19 @@ export const ListDetail: React.FC = React.memo(() => {
                 title={t('lists.resetTitle')}
                 message={t('lists.resetMessage')}
                 confirmText={t('lists.reset')}
-            />
+            >
+                {(todos ?? []).some((todo) => todo.listId === list.id && todo.completed) && (
+                    <label className="flex items-center gap-3 rounded-lg bg-gray-50 dark:bg-gray-700/50 p-3 text-sm text-gray-700 dark:text-gray-200">
+                        <input
+                            type="checkbox"
+                            checked={resetLinkedTodos}
+                            onChange={(event) => setResetLinkedTodos(event.target.checked)}
+                            className="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                        />
+                        {t('lists.resetLinkedTodos')}
+                    </label>
+                )}
+            </Modal>
             <Modal
                 isOpen={settingsOpen}
                 onClose={() => setSettingsOpen(false)}

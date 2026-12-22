@@ -19,6 +19,7 @@ export interface Todo {
   createdAt: string;
   priority: "low" | "medium" | "high";
   completed: boolean;
+  listId?: string | null;
 }
 
 export interface ListSettings {

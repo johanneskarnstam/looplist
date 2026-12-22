@@ -50,6 +50,7 @@ vi.mock('../hooks/useFirestoreSync', () => ({
                     priority: 'low',
                     completed: false,
                     createdAt: '2024-01-01',
+                    listId: 'list1',
                 },
             ];
         }
@@ -136,6 +137,7 @@ describe('AppContext - Combinations', () => {
         expect(mockUpdateItem).toHaveBeenCalledWith('combo2', expect.objectContaining({
             listIds: ['list2', 'list3'],
         }));
+        expect(mockUpdateItem).toHaveBeenCalledWith('note1', { listId: null });
     });
 
     it('addList calls firestore addItem', async () => {
@@ -185,6 +187,7 @@ describe('AppContext - Combinations', () => {
         });
 
         expect(mockDeleteItem).toHaveBeenCalledWith('cat1');
+        expect(mockUpdateItem).toHaveBeenCalledWith('note1', { listId: null });
     });
 
     it('addSection adds new section at the top (order 0)', async () => {
@@ -294,6 +297,29 @@ describe('AppContext - Extended Operations', () => {
                 completed: false,
             })
         );
+    });
+
+    it('addTodo can create a todo linked to a list', async () => {
+        const { result } = renderHook(() => useApp(), { wrapper: AppProvider });
+
+        await act(async () => {
+            await result.current.addTodo('Water plants', '', 'low', 'list1');
+        });
+
+        expect(mockAddItem).toHaveBeenCalledWith(
+            expect.objectContaining({ title: 'Water plants', listId: 'list1' })
+        );
+    });
+
+    it('setTodoList can unlink a todo without deleting it', async () => {
+        const { result } = renderHook(() => useApp(), { wrapper: AppProvider });
+
+        await act(async () => {
+            await result.current.setTodoList('note1', null);
+        });
+
+        expect(mockUpdateItem).toHaveBeenCalledWith('note1', { listId: null });
+        expect(mockDeleteItem).not.toHaveBeenCalledWith('note1');
     });
 
     it('toggleTodo flips the completed state', async () => {

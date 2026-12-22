@@ -3,7 +3,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import { TodoView } from './TodoView';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import * as AppContext from '../context/AppContext';
-import { Todo } from '../types';
+import { List, Todo } from '../types';
 
 vi.mock('react-i18next', () => ({
     useTranslation: () => ({ t: (key: string, fallback?: string) => fallback || key }),
@@ -45,6 +45,7 @@ vi.mock('./Modal', () => ({
 
 const mockAddTodo = vi.fn();
 const mockUpdateTodo = vi.fn();
+const mockSetTodoList = vi.fn();
 const mockToggleTodo = vi.fn();
 const mockDeleteTodo = vi.fn();
 
@@ -75,15 +76,16 @@ const baseTodos: Todo[] = [
     },
 ];
 
-const mockUseApp = (todos: Todo[] = baseTodos) => {
+const mockUseApp = (todos: Todo[] = baseTodos, lists: List[] = []) => {
     vi.spyOn(AppContext, 'useApp').mockReturnValue({
         todos,
+        lists,
         addTodo: mockAddTodo,
         updateTodo: mockUpdateTodo,
+        setTodoList: mockSetTodoList,
         toggleTodo: mockToggleTodo,
         deleteTodo: mockDeleteTodo,
         categories: [],
-        lists: [],
         theme: 'light',
         addCategory: vi.fn(),
         updateCategoryName: vi.fn(),
@@ -238,6 +240,30 @@ describe('TodoView', () => {
                 'details',
                 'high'
             );
+        });
+    });
+
+    it('shows the linked list name for a linked task', () => {
+        const list: List = { id: 'list1', name: 'Stockholm trip', categoryId: 'cat1', items: [] };
+        mockUseApp([{ ...baseTodos[0], listId: 'list1' }], [list]);
+        render(<TodoView />);
+
+        expect(screen.getByText('todos.linkedList Stockholm trip')).toBeDefined();
+    });
+
+    it('can link an existing task to a list from edit mode', async () => {
+        const list: List = { id: 'list1', name: 'Stockholm trip', categoryId: 'cat1', items: [] };
+        mockUseApp(baseTodos, [list]);
+        mockUpdateTodo.mockResolvedValue(undefined);
+        mockSetTodoList.mockResolvedValue(undefined);
+        render(<TodoView />);
+
+        fireEvent.click(screen.getAllByTestId('edit-icon')[0].closest('button')!);
+        fireEvent.change(screen.getByLabelText('todos.linkToList'), { target: { value: 'list1' } });
+        fireEvent.click(screen.getByTestId('save-icon').closest('button')!);
+
+        await waitFor(() => {
+            expect(mockSetTodoList).toHaveBeenCalledWith('todo1', 'list1');
         });
     });
 });

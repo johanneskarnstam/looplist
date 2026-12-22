@@ -30,8 +30,9 @@ interface AppContextType {
     deleteItem: (listId: string, itemId: string) => Promise<void>;
     toggleTheme: () => void;
     todos: Todo[];
-    addTodo: (title: string, content: string, priority: Priority) => Promise<void>;
+    addTodo: (title: string, content: string, priority: Priority, listId?: string) => Promise<void>;
     updateTodo: (id: string, title: string, content: string, priority: Priority) => Promise<void>;
+    setTodoList: (id: string, listId: string | null) => Promise<void>;
     toggleTodo: (id: string) => Promise<void>;
     deleteTodo: (id: string) => Promise<void>;
     searchQuery: string;
@@ -139,10 +140,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     const deleteCategory = async (id: string) => {
-        await categoriesSync.deleteItem(id);
-        // Also delete associated lists
         const listsToDelete = processedLists.filter((l: List) => l.categoryId === id);
+        const listIds = new Set(listsToDelete.map((list) => list.id));
+        const linkedTodos = todosSync.data.filter((todo: Todo) => todo.listId && listIds.has(todo.listId));
+        await Promise.all(linkedTodos.map((todo) =>
+            todosSync.updateItem(todo.id, { listId: null })
+        ));
         await Promise.all(listsToDelete.map((l: List) => listsSync.deleteItem(l.id)));
+        await categoriesSync.deleteItem(id);
     };
 
     const addList = async (name: string, categoryId: string, initialSections?: Section[]) => {
@@ -219,6 +224,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const deleteList = async (id: string) => {
         const listToDelete = processedLists.find((l: List) => l.id === id);
         if (listToDelete) {
+            const linkedTodos = todosSync.data.filter((todo: Todo) => todo.listId === id);
+            await Promise.all(linkedTodos.map((todo) =>
+                todosSync.updateItem(todo.id, { listId: null })
+            ));
+
             // Handle combinations
             const affectedCombinations = combinationsSync.data.filter((c: ListCombination) => c.listIds.includes(id));
             const combinationsToDelete: ListCombination[] = [];
@@ -266,6 +276,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 label: t('common.undo'),
                 onClick: async () => {
                     await listsSync.addItem(listToDelete);
+                    await Promise.all(linkedTodos.map((todo) =>
+                        todosSync.updateItem(todo.id, { listId: id })
+                    ));
                     // Note: We don't restore combinations automatically in this simple undo
                     // complicating the undo logic significantly. 
                     // Ideally we would restore them too, but for MVP this is acceptable or we should disable undo for this case.
@@ -375,7 +388,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         localStorage.setItem('manual_theme', 'true');
     };
 
-    const addTodo = async (title: string, content: string, priority: Priority) => {
+    const addTodo = async (title: string, content: string, priority: Priority, listId?: string) => {
         const newTodo: Todo = {
             id: uuidv4(),
             title,
@@ -383,12 +396,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             createdAt: new Date().toISOString(),
             priority,
             completed: false, // Default to false
+            ...(listId && { listId }),
         };
         await todosSync.addItem(newTodo);
     };
 
     const updateTodo = async (id: string, title: string, content: string, priority: Priority) => {
         await todosSync.updateItem(id, { title, content, priority });
+    };
+
+    const setTodoList = async (id: string, listId: string | null) => {
+        await todosSync.updateItem(id, { listId });
     };
 
     const toggleTodo = async (id: string) => {
@@ -607,6 +625,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 todos: todosSync.data,
                 addTodo,
                 updateTodo,
+                setTodoList,
                 toggleTodo,
                 deleteTodo,
                 searchQuery,
