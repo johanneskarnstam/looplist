@@ -40,6 +40,7 @@ describe('AIListGeneratorModal', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        localStorage.removeItem('looplist_gemini_model');
         mockVoiceState = {
             isListening: false,
             transcript: '',
@@ -93,7 +94,7 @@ describe('AIListGeneratorModal', () => {
         });
     });
 
-    it('allows selecting different Gemini models via dropdown and sends model to service', async () => {
+    it('uses the active Gemini model from the model selector', async () => {
         vi.mocked(aiService.generateListContent).mockResolvedValue({
             title: 'Test List',
             items: ['Item 1']
@@ -109,18 +110,109 @@ describe('AIListGeneratorModal', () => {
         );
 
         const modelSelect = screen.getByLabelText('Välj AI-modell');
-        expect(modelSelect).toBeDefined();
-
-        fireEvent.change(modelSelect, { target: { value: 'gemini-2.5-pro' } });
+        expect(modelSelect).toHaveValue('gemini-3.8-flash');
+        expect(modelSelect.querySelectorAll('option')).toHaveLength(1);
 
         const textarea = screen.getByPlaceholderText(/Ex: Packlista för en snowboardresa/);
-        fireEvent.change(textarea, { target: { value: 'Pro test' } });
+        fireEvent.change(textarea, { target: { value: 'Model test' } });
 
         const generateButton = screen.getByText('Generera list-förslag');
         fireEvent.click(generateButton);
 
         await waitFor(() => {
-            expect(aiService.generateListContent).toHaveBeenCalledWith('Pro test', 'gemini-2.5-pro');
+            expect(aiService.generateListContent).toHaveBeenCalledWith('Model test', 'gemini-3.8-flash');
+        });
+    });
+
+    it('falls back to the active Gemini model when an outdated model is saved', async () => {
+        localStorage.setItem('looplist_gemini_model', 'gemini-2.5-flash');
+
+        render(
+            <AIListGeneratorModal
+                isOpen={true}
+                onClose={mockOnClose}
+                onSave={mockOnSave}
+                categories={mockCategories}
+            />
+        );
+
+        expect(screen.getByLabelText('Välj AI-modell')).toHaveValue('gemini-3.8-flash');
+    });
+
+    it('saves suggested todos with the generated list by default', async () => {
+        vi.mocked(aiService.generateListContent).mockResolvedValue({
+            title: 'Weekend trip',
+            items: ['Socks'],
+            todos: ['Water the plants', 'Take out the trash'],
+        });
+        mockOnSave.mockResolvedValue(undefined);
+
+        render(
+            <AIListGeneratorModal
+                isOpen={true}
+                onClose={mockOnClose}
+                onSave={mockOnSave}
+                categories={mockCategories}
+            />
+        );
+
+        fireEvent.change(screen.getByPlaceholderText(/Ex: Packlista för en snowboardresa/), {
+            target: { value: 'Weekend trip' },
+        });
+        fireEvent.click(screen.getByText('Generera list-förslag'));
+
+        await screen.findByText('Water the plants');
+        const includeTodos = screen.getByRole('checkbox', { name: /Föreslagna uppgifter/ });
+        expect(includeTodos).toBeChecked();
+        fireEvent.click(screen.getByText('Spara i mina listor'));
+
+        await waitFor(() => {
+            expect(mockOnSave).toHaveBeenCalledWith(
+                'Weekend trip',
+                expect.arrayContaining([expect.objectContaining({ text: 'Socks' })]),
+                'cat1',
+                'Weekend trip',
+                undefined,
+                ['Water the plants', 'Take out the trash']
+            );
+        });
+    });
+
+    it('does not save AI-suggested todos when they are unchecked', async () => {
+        vi.mocked(aiService.generateListContent).mockResolvedValue({
+            title: 'Weekend trip',
+            items: ['Socks'],
+            todos: ['Water the plants'],
+        });
+        mockOnSave.mockResolvedValue(undefined);
+
+        render(
+            <AIListGeneratorModal
+                isOpen={true}
+                onClose={mockOnClose}
+                onSave={mockOnSave}
+                categories={mockCategories}
+            />
+        );
+
+        fireEvent.change(screen.getByPlaceholderText(/Ex: Packlista för en snowboardresa/), {
+            target: { value: 'Weekend trip' },
+        });
+        fireEvent.click(screen.getByText('Generera list-förslag'));
+
+        await screen.findByText('Water the plants');
+        fireEvent.click(screen.getByRole('checkbox', { name: /Föreslagna uppgifter/ }));
+        fireEvent.click(screen.getByText('Spara i mina listor'));
+
+        await waitFor(() => {
+            expect(mockOnSave).toHaveBeenCalledWith(
+                'Weekend trip',
+                expect.any(Array),
+                'cat1',
+                'Weekend trip',
+                undefined,
+                []
+            );
         });
     });
 

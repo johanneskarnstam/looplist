@@ -23,7 +23,7 @@ import { AIListGeneratorModal } from './AIListGeneratorModal';
 export const CategoryView: React.FC = React.memo(() => {
     const { t } = useTranslation();
     const navigate = useNavigate();
-    const { categories, lists, addCategory, deleteCategory, updateCategoryName, addList, updateListSettings, deleteList, copyList, moveList, updateListItems, reorderLists, addSession, combinations, addCombination, updateCombination, deleteCombination, reorderCategories, archiveList } = useApp();
+    const { categories, lists, addCategory, deleteCategory, updateCategoryName, addList, addTodo, updateListSettings, deleteList, copyList, moveList, updateListItems, reorderLists, addSession, combinations, addCombination, updateCombination, deleteCombination, reorderCategories, archiveList } = useApp();
     const [activeTab, setActiveTab] = useState<'home' | 'templates' | 'archived'>('home');
     const [sessionPickerOpen, setSessionPickerOpen] = useState(false);
     const [manageCategoriesOpen, setManageCategoriesOpen] = useState(false);
@@ -120,7 +120,7 @@ export const CategoryView: React.FC = React.memo(() => {
     /**
      * Handles the import of a list from JSON data.
      */
-    const handleImportList = async (name: string, items: Item[], categoryId: string, aiPrompt?: string, sections?: Section[]) => {
+    const handleImportList = async (name: string, items: Item[], categoryId: string, aiPrompt?: string, sections?: Section[], suggestedTodos: string[] = []) => {
         const newListId = await addList(name, categoryId, sections);
         await updateListItems(newListId, items);
 
@@ -132,6 +132,10 @@ export const CategoryView: React.FC = React.memo(() => {
                 aiPrompt
             });
         }
+
+        await Promise.all(suggestedTodos.map((todo) =>
+            addTodo(todo, '', 'low', newListId)
+        ));
 
         navigate(`/list/${newListId}`);
     };

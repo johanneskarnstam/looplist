@@ -43,6 +43,39 @@ describe('aiService - generateListContent', () => {
         expect(result.items).toEqual(['Milk', 'Eggs']);
     });
 
+    it('returns non-empty AI-generated todo suggestions', async () => {
+        vi.stubEnv('VITE_GEMINI_KEY', 'test-api-key');
+
+        const payload = {
+            title: 'Weekend trip',
+            items: ['Socks'],
+            todos: [' Water the plants ', 'Take out the trash', '  '],
+        };
+        mockGenerateContent.mockResolvedValueOnce({
+            response: { text: () => JSON.stringify(payload) },
+        });
+
+        const { generateListContent } = await import('./aiService');
+        const result = await generateListContent('Packing for a weekend trip');
+        expect(result.todos).toEqual(['Water the plants', 'Take out the trash']);
+    });
+
+    it('ignores malformed optional todo suggestions', async () => {
+        vi.stubEnv('VITE_GEMINI_KEY', 'test-api-key');
+
+        mockGenerateContent.mockResolvedValueOnce({
+            response: { text: () => JSON.stringify({
+                title: 'Weekend trip',
+                items: ['Socks'],
+                todos: 'Water the plants',
+            }) },
+        });
+
+        const { generateListContent } = await import('./aiService');
+        const result = await generateListContent('Packing for a weekend trip');
+        expect(result.todos).toBeUndefined();
+    });
+
     it('parses JSON wrapped in markdown code blocks', async () => {
         vi.stubEnv('VITE_GEMINI_KEY', 'test-api-key');
 
@@ -103,6 +136,19 @@ describe('aiService - generateListContent', () => {
 
         const { generateListContent } = await import('./aiService');
         await expect(generateListContent('test')).rejects.toThrow(/Ogiltig API-nyckel/);
+    });
+
+    it('explains how to resolve Gemini API permission errors', async () => {
+        vi.stubEnv('VITE_GEMINI_KEY', 'test-api-key');
+
+        mockGenerateContent.mockRejectedValueOnce(new Error(
+            '[GoogleGenerativeAI Error]: [403] Permission denied on the service. {"reason":"ACCESS_DENIED","service":"generativelanguage.googleapis.com"}'
+        ));
+
+        const { generateListContent } = await import('./aiService');
+        await expect(generateListContent('test')).rejects.toThrow(
+            /API-nyckelns begränsningar.*Generative Language API/
+        );
     });
 
     it('throws user-friendly error when safety blocked', async () => {
