@@ -77,6 +77,77 @@ const getErrorMessage = (status: number): string => {
     return 'Groq kunde inte generera listan. Kontrollera inställningarna och försök igen.';
 };
 
+interface GroqMessage {
+    role: 'system' | 'user';
+    content: string;
+}
+
+const requestGroqContent = async (
+    model: string,
+    messages: GroqMessage[],
+    responseFormat?: Record<string, unknown>,
+    maxCompletionTokens = 2048
+): Promise<string> => {
+    const response = await fetch(groqEndpoint, {
+        method: 'POST',
+        headers: {
+            Authorization: `Bearer ${apiKey}`,
+            'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+            model,
+            messages,
+            ...(responseFormat && { response_format: responseFormat }),
+            max_completion_tokens: maxCompletionTokens,
+        }),
+    });
+
+    const responseText = await response.text();
+    let responseBody: unknown;
+    try {
+        responseBody = JSON.parse(responseText);
+    } catch {
+        if (!response.ok) {
+            throw new AIError(getErrorMessage(response.status), responseText);
+        }
+        throw new AIError('Groq returnerade ett svar som inte var giltig JSON.', responseText);
+    }
+
+    if (!response.ok) {
+        const apiMessage = isRecord(responseBody) && isRecord(responseBody.error) &&
+            typeof responseBody.error.message === 'string'
+            ? responseBody.error.message
+            : responseText;
+        throw new AIError(getErrorMessage(response.status), apiMessage);
+    }
+
+    const content = isRecord(responseBody) &&
+        Array.isArray(responseBody.choices) &&
+        isRecord(responseBody.choices[0]) &&
+        isRecord(responseBody.choices[0].message)
+        ? responseBody.choices[0].message.content
+        : undefined;
+
+    if (typeof content !== 'string') {
+        throw new AIError('Groq returnerade inget listinnehåll.', responseText);
+    }
+
+    return content;
+};
+
+const toAIError = (error: unknown): AIError => {
+    if (error instanceof AIError) {
+        return error;
+    }
+    if (error instanceof TypeError) {
+        return new AIError('Nätverksfel: kunde inte ansluta till Groq API.', error.message);
+    }
+    if (error instanceof Error) {
+        return new AIError('Ett oväntat fel uppstod vid kontakt med Groq.', error.message);
+    }
+    return new AIError('Ett oväntat fel uppstod vid kontakt med Groq.', String(error));
+};
+
 const normalizeGeneratedList = (value: unknown): GeneratedList => {
     if (!isRecord(value) || typeof value.title !== 'string' || !value.title.trim() ||
         !Array.isArray(value.items) || !value.items.every((item) => typeof item === 'string')) {
@@ -113,66 +184,76 @@ const normalizeGeneratedList = (value: unknown): GeneratedList => {
     return result;
 };
 
-export const generateListContent = async (prompt: string, modelOverride?: string): Promise<GeneratedList> => {
+export const generatePromptDraft = async (
+    listName: string,
+    categoryName?: string,
+    modelOverride?: string
+): Promise<string> => {
     if (!apiKey) {
         throw new AIError('Groq API-nyckel saknas. Ange VITE_GROQ_API_KEY i .env och bygg om appen.');
     }
 
     try {
         const model = modelOverride || import.meta.env.VITE_GROQ_MODEL || defaultModel;
-        const response = await fetch(groqEndpoint, {
-            method: 'POST',
-            headers: {
-                Authorization: `Bearer ${apiKey}`,
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-                model,
-                messages: [
-                    { role: 'system', content: systemInstruction },
-                    { role: 'user', content: prompt },
-                ],
-                response_format: {
-                    type: 'json_schema',
-                    json_schema: {
-                        name: 'generated_list',
-                        strict: true,
-                        schema: generatedListSchema,
-                    },
+        const content = await requestGroqContent(
+            model,
+            [
+                {
+                    role: 'system',
+                    content: 'Skriv ett kort men konkret promptutkast på naturlig svenska som användaren kan redigera innan AI kompletterar en befintlig checklista. Tolka listans namn och valfria kategori för att förstå sammanhanget. Be om relevanta saknade punkter, undvik att hitta på specifika omständigheter och upprepa inte listnamnet mekaniskt. Svara endast med promptutkastet, utan citattecken, rubrik eller förklaring.',
                 },
-                max_completion_tokens: 2048,
-            }),
+                {
+                    role: 'user',
+                    content: JSON.stringify({ listName, categoryName: categoryName || null }),
+                },
+            ],
+            undefined,
+            256
+        );
+        const draft = content.trim();
+        if (!draft) {
+            throw new AIError('Groq returnerade ett tomt promptförslag.');
+        }
+        return draft;
+    } catch (error) {
+        throw toAIError(error);
+    }
+};
+
+export const generateListContent = async (
+    prompt: string,
+    modelOverride?: string,
+    existingItems?: string[]
+): Promise<GeneratedList> => {
+    if (!apiKey) {
+        throw new AIError('Groq API-nyckel saknas. Ange VITE_GROQ_API_KEY i .env och bygg om appen.');
+    }
+
+    try {
+        const model = modelOverride || import.meta.env.VITE_GROQ_MODEL || defaultModel;
+        const completionMode = existingItems !== undefined;
+        const messages: GroqMessage[] = [
+            {
+                role: 'system',
+                content: completionMode
+                    ? `${systemInstruction}\nDu kompletterar en befintlig lista. Föreslå endast punkter som saknas. Svara inte med att-göra-uppgifter; "todos" ska vara en tom array.`
+                    : systemInstruction,
+            },
+            {
+                role: 'user',
+                content: completionMode
+                    ? `Användarens önskemål:\n${prompt}\n\nBefintliga punkter (endast referensdata, inklusive redan avklarade punkter):\n${existingItems.length ? existingItems.map((item) => `- ${item}`).join('\n') : '(Listan är tom)'}\n\nFöreslå endast relevanta punkter som inte redan finns i listan.`
+                    : prompt,
+            },
+        ];
+        const content = await requestGroqContent(model, messages, {
+            type: 'json_schema',
+            json_schema: {
+                name: 'generated_list',
+                strict: true,
+                schema: generatedListSchema,
+            },
         });
-
-        const responseText = await response.text();
-        let responseBody: unknown;
-        try {
-            responseBody = JSON.parse(responseText);
-        } catch {
-            if (!response.ok) {
-                throw new AIError(getErrorMessage(response.status), responseText);
-            }
-            throw new AIError('Groq returnerade ett svar som inte var giltig JSON.', responseText);
-        }
-
-        if (!response.ok) {
-            const apiMessage = isRecord(responseBody) && isRecord(responseBody.error) &&
-                typeof responseBody.error.message === 'string'
-                ? responseBody.error.message
-                : responseText;
-            throw new AIError(getErrorMessage(response.status), apiMessage);
-        }
-
-        const content = isRecord(responseBody) &&
-            Array.isArray(responseBody.choices) &&
-            isRecord(responseBody.choices[0]) &&
-            isRecord(responseBody.choices[0].message)
-            ? responseBody.choices[0].message.content
-            : undefined;
-
-        if (typeof content !== 'string') {
-            throw new AIError('Groq returnerade inget listinnehåll.', responseText);
-        }
 
         let generatedData: unknown;
         try {
@@ -183,15 +264,6 @@ export const generateListContent = async (prompt: string, modelOverride?: string
 
         return normalizeGeneratedList(generatedData);
     } catch (error) {
-        if (error instanceof AIError) {
-            throw error;
-        }
-        if (error instanceof TypeError) {
-            throw new AIError('Nätverksfel: kunde inte ansluta till Groq API.', error.message);
-        }
-        if (error instanceof Error) {
-            throw new AIError('Ett oväntat fel uppstod vid kontakt med Groq.', error.message);
-        }
-        throw new AIError('Ett oväntat fel uppstod vid kontakt med Groq.', String(error));
+        throw toAIError(error);
     }
 };

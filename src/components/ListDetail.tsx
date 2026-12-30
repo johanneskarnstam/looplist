@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useBlocker, useNavigate, useLocation } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
-import type { Item, ListSettings, List } from '../types';
+import type { Item, ListSettings, List, Section } from '../types';
 import { DndContext, closestCenter, pointerWithin, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent, type CollisionDetection, useDroppable } from '@dnd-kit/core';
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
@@ -9,6 +9,7 @@ import { SortableItem } from './SortableItem';
 import { Plus, ChevronLeft, Settings, RotateCcw, ChevronDown, Trash2, Edit2, Pin, EyeOff, FolderInput, MoreVertical, Copy, Check, Download, Archive, ArchiveRestore, Upload, GripVertical, Sparkles } from 'lucide-react';
 import { v4 as uuidv4 } from 'uuid';
 import { Modal } from './Modal';
+import { AIListGeneratorModal } from './AIListGeneratorModal';
 import { ImportFromListModal } from './ImportFromListModal';
 import { ExportListModal } from './ExportListModal';
 import { ImportJsonToListModal } from './ImportJsonToListModal';
@@ -155,7 +156,7 @@ const SortableSectionItem: React.FC<SortableSectionItemProps> = ({
 export const ListDetail: React.FC = React.memo(() => {
     const { t } = useTranslation();
     const { listId } = useParams<{ listId: string }>();
-    const { lists, todos, toggleTodo, updateListItems, deleteItem, updateListName, updateListSettings, updateListAccess, archiveList, addSection, updateSection, deleteSection, reorderSections, deleteList, importItemsFromList, importJsonToList } = useApp();
+    const { lists, categories, todos, toggleTodo, updateListItems, deleteItem, updateListName, updateListSettings, updateListAccess, archiveList, addSection, updateSection, deleteSection, reorderSections, deleteList, importItemsFromList, importJsonToList } = useApp();
     const [newItemText, setNewItemText] = useState('');
     const [showAddItemField, setShowAddItemField] = useState(false);
     const [hideActionButtons, setHideActionButtons] = useState(false);
@@ -176,6 +177,7 @@ export const ListDetail: React.FC = React.memo(() => {
     const [importFromListOpen, setImportFromListOpen] = useState(false);
     const [exportModalOpen, setExportModalOpen] = useState(false);
     const [importJsonModalOpen, setImportJsonModalOpen] = useState(false);
+    const [aiCompletionModalOpen, setAiCompletionModalOpen] = useState(false);
     const [moreMenuOpen, setMoreMenuOpen] = useState(false);
     const [promptCopied, setPromptCopied] = useState(false);
     const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>(() => {
@@ -580,6 +582,10 @@ export const ListDetail: React.FC = React.memo(() => {
         await updateListSettings(list.id, updated);
     };
 
+    const handleAddAiSuggestions = async (items: Item[], sections?: Section[]) => {
+        await importJsonToList(list.id, items, sections, 'append');
+    };
+
     // Section management handlers
     const handleAddSection = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -879,6 +885,20 @@ export const ListDetail: React.FC = React.memo(() => {
                                             <div className="absolute right-0 top-full mt-2 w-52 bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-100 dark:border-gray-700 overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-150">
 
                                                 {/* Archive */}
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setMoreMenuOpen(false);
+                                                        setAiCompletionModalOpen(true);
+                                                    }}
+                                                    className="w-full flex items-center gap-3 px-4 py-3 text-sm text-gray-700 dark:text-gray-200 hover:bg-purple-50 dark:hover:bg-purple-900/30 transition-colors"
+                                                >
+                                                    <Sparkles size={16} className="text-purple-500 dark:text-purple-400 flex-shrink-0" />
+                                                    <span>{t('ai.completeList', 'Komplettera med AI')}</span>
+                                                </button>
+
+                                                <div className="border-t border-gray-100 dark:border-gray-700" />
+
                                                 <button
                                                     type="button"
                                                     onClick={async () => {
@@ -1671,6 +1691,13 @@ export const ListDetail: React.FC = React.memo(() => {
                 onAppend={(appendItems, appendSections) =>
                     importJsonToList(list.id, appendItems, appendSections, 'append')
                 }
+            />
+            <AIListGeneratorModal
+                isOpen={aiCompletionModalOpen}
+                onClose={() => setAiCompletionModalOpen(false)}
+                existingList={list}
+                categoryName={categories?.find((category) => category.id === list.categoryId)?.name}
+                onAddToExistingList={handleAddAiSuggestions}
             />
         </div >
     );

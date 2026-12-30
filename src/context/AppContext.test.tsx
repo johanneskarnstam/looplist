@@ -1,13 +1,15 @@
 import { renderHook, act } from '@testing-library/react';
 import { AppProvider, useApp } from './AppContext';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { List, Category, ListCombination } from '../types';
+import { List, Category, ListCombination, Section } from '../types';
 
 // Mocks — declared once, reused across both describe blocks
 const mockAddItem = vi.fn();
 const mockUpdateItem = vi.fn();
 const mockDeleteItem = vi.fn();
 const mockShowToast = vi.fn();
+let mockList1Items: List['items'] = [];
+let mockList1Sections: Section[] = [];
 
 vi.mock('../hooks/useFirestoreSync', () => ({
     useFirestoreSync: (path: string) => {
@@ -23,7 +25,8 @@ vi.mock('../hooks/useFirestoreSync', () => ({
                     id: 'list1',
                     name: 'List 1',
                     categoryId: 'cat1',
-                    items: [],
+                    items: mockList1Items,
+                    sections: mockList1Sections,
                     settings: { threeStageMode: false, defaultSort: 'manual', pinned: false },
                 },
                 {
@@ -88,6 +91,8 @@ vi.mock('react-i18next', () => ({
 describe('AppContext - Combinations', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mockList1Items = [];
+        mockList1Sections = [];
     });
 
     it('addCombination calls firestore addItem', async () => {
@@ -253,6 +258,8 @@ describe('AppContext - Combinations', () => {
 describe('AppContext - Extended Operations', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mockList1Items = [];
+        mockList1Sections = [];
     });
 
     it('archiveList resets items and sets archived=true', async () => {
@@ -465,5 +472,48 @@ describe('AppContext - Extended Operations', () => {
                 ]),
             })
         );
+        expect(mockUpdateItem.mock.calls[0][1].items).toContainEqual({
+            id: 'app2',
+            text: 'Orange',
+            completed: false,
+        });
+    });
+
+    it('preserves existing item state and section order when appending AI suggestions', async () => {
+        const existingItems: List['items'] = [
+            { id: 'existing-done', text: 'Passport', completed: true, sectionId: 'existing-section' },
+            { id: 'existing-open', text: 'Socks', completed: false, sectionId: 'existing-section' },
+        ];
+        const existingSections: Section[] = [
+            { id: 'existing-section', name: 'Essentials', order: 0 },
+        ];
+        mockList1Items = existingItems;
+        mockList1Sections = existingSections;
+
+        const { result } = renderHook(() => useApp(), { wrapper: AppProvider });
+        const suggestions = [
+            { id: 'new-existing-section-item', text: 'Adapter', completed: false, sectionId: 'suggested-section' },
+            { id: 'new-section-item', text: 'Rain jacket', completed: false, sectionId: 'clothing-section' },
+        ];
+        const suggestedSections: Section[] = [
+            { id: 'suggested-section', name: 'Essentials', order: 0 },
+            { id: 'clothing-section', name: 'Clothing', order: 1 },
+        ];
+
+        await act(async () => {
+            await result.current.importJsonToList('list1', suggestions, suggestedSections, 'append');
+        });
+
+        expect(mockUpdateItem).toHaveBeenCalledWith('list1', {
+            items: [
+                ...existingItems,
+                { ...suggestions[0], sectionId: 'existing-section' },
+                suggestions[1],
+            ],
+            sections: [
+                ...existingSections,
+                { id: 'clothing-section', name: 'Clothing', order: 1 },
+            ],
+        });
     });
 });

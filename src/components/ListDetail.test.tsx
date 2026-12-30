@@ -3,6 +3,7 @@ import { ListDetail } from './ListDetail';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import * as AppContext from '../context/AppContext';
+import type { Item, Section } from '../types';
 
 // Mock i18next
 vi.mock('react-i18next', () => ({
@@ -52,6 +53,31 @@ vi.mock('./SortableItem', () => ({
     )
 }));
 
+vi.mock('./AIListGeneratorModal', () => ({
+    AIListGeneratorModal: ({
+        isOpen,
+        categoryName,
+        onAddToExistingList,
+    }: {
+        isOpen: boolean;
+        categoryName?: string;
+        onAddToExistingList?: (items: Item[], sections?: Section[]) => Promise<void>;
+    }) => isOpen ? (
+        <>
+            <span data-testid="ai-category-name">{categoryName}</span>
+            <button
+                type="button"
+                onClick={() => void onAddToExistingList?.(
+                    [{ id: 'ai-item', text: 'Rain jacket', completed: false, sectionId: 'ai-section' }],
+                    [{ id: 'ai-section', name: 'Clothing', order: 0 }]
+                )}
+            >
+                Apply AI suggestions
+            </button>
+        </>
+    ) : null,
+}));
+
 vi.mock('lucide-react', () => ({
     Plus: () => <div />,
     ChevronLeft: () => <div />,
@@ -80,6 +106,7 @@ vi.mock('lucide-react', () => ({
 }));
 
 const mockUpdateListItems = vi.fn();
+const mockImportJsonToList = vi.fn();
 const mockArchiveList = vi.fn();
 const mockToggleTodo = vi.fn();
 
@@ -99,6 +126,7 @@ describe('ListDetail', () => {
                 }
             ],
             updateListItems: mockUpdateListItems,
+            importJsonToList: mockImportJsonToList,
             deleteItem: vi.fn(),
             updateListName: vi.fn(),
             updateListSettings: vi.fn(),
@@ -150,6 +178,29 @@ describe('ListDetail', () => {
         renderComponent();
         expect(screen.getByText('Apple')).toBeDefined();
         expect(screen.getByText('Banana')).toBeDefined();
+    });
+
+    it('opens AI completion and appends suggestions through the existing merge operation', async () => {
+        const app = AppContext.useApp();
+        vi.spyOn(AppContext, 'useApp').mockReturnValue({
+            ...app,
+            categories: [{ id: 'cat1', name: 'Training' }],
+        } as ReturnType<typeof AppContext.useApp>);
+        renderComponent();
+
+        fireEvent.click(screen.getByTitle('common.more'));
+        fireEvent.click(screen.getByText('ai.completeList'));
+        expect(screen.getByTestId('ai-category-name')).toHaveTextContent('Training');
+        fireEvent.click(screen.getByText('Apply AI suggestions'));
+
+        await waitFor(() => {
+            expect(mockImportJsonToList).toHaveBeenCalledWith(
+                'list1',
+                [{ id: 'ai-item', text: 'Rain jacket', completed: false, sectionId: 'ai-section' }],
+                [{ id: 'ai-section', name: 'Clothing', order: 0 }],
+                'append'
+            );
+        });
     });
 
     it('adds a new item', () => {

@@ -84,6 +84,8 @@ A mobile-first Progressive Web App for managing reusable, recurring lists — bu
 - Describe a list in natural language and let **Groq** generate the items automatically
 - Uses Groq Chat Completions with `openai/gpt-oss-20b`
 - Preview and edit the generated items before saving
+- Complete an existing list with selectable AI suggestions; existing list items are sent to Groq as context to avoid duplicates
+- When completing a list, get an editable Swedish prompt draft based on its name and category; this makes an additional Groq request
 - Create a new category inline from the AI modal
 - Generated lists are tagged with the original prompt for future reference
 - The app calls Groq directly from the browser for internal use. The Groq API key is visible in the published JavaScript bundle; use a server-side proxy before opening the app to untrusted users.

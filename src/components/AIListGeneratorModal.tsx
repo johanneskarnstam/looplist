@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Check, X, Folder, Loader2, Wand2, AlertTriangle, Sparkles, Mic, MicOff, ChevronDown } from 'lucide-react';
-import { Category, Item, Section } from '../types';
-import { generateListContent, GeneratedList, AVAILABLE_GROQ_MODELS } from '../services/aiService';
+import { useTranslation } from 'react-i18next';
+import { Category, Item, List, Section } from '../types';
+import { generateListContent, generatePromptDraft, GeneratedList, AVAILABLE_GROQ_MODELS } from '../services/aiService';
 import { useVoiceInput } from '../hooks/useVoiceInput';
 
 type CheckboxState = boolean | 'mixed';
@@ -10,21 +11,26 @@ interface RoundCheckboxProps {
     label: string;
     checked: CheckboxState;
     onChange: () => void;
+    disabled?: boolean;
 }
 
-const RoundCheckbox: React.FC<RoundCheckboxProps> = ({ label, checked, onChange }) => (
+const RoundCheckbox: React.FC<RoundCheckboxProps> = ({ label, checked, onChange, disabled = false }) => (
     <button
         type="button"
         role="checkbox"
         aria-checked={checked}
         aria-label={label}
         onClick={onChange}
-        className={`flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full border-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-2 ${
+        aria-disabled={disabled}
+        disabled={disabled}
+        className={`flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full border-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed ${
             checked === true
                 ? 'border-purple-600 bg-purple-600 text-white'
                 : checked === 'mixed'
                     ? 'border-purple-600 bg-purple-100 text-purple-700 dark:bg-purple-900 dark:text-purple-200'
-                    : 'border-gray-300 text-transparent hover:border-purple-500 dark:border-gray-600'
+                    : disabled
+                        ? 'border-gray-200 text-transparent dark:border-gray-700'
+                        : 'border-gray-300 text-transparent hover:border-purple-500 dark:border-gray-600'
         }`}
     >
         {checked === true ? <Check size={12} strokeWidth={3} aria-hidden="true" /> : checked === 'mixed' ? <span aria-hidden="true">−</span> : null}
@@ -52,15 +58,71 @@ const getGeneratedItemSelectionKeys = (generatedList: GeneratedList) => {
     ]);
 };
 
+const normalizeItemText = (text: string) =>
+    text.normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('sv-SE');
+
+const getDuplicateItemSelectionKeys = (items: string[], existingItems: Item[]) => {
+    const seenItems = new Set(existingItems.map(({ text }) => normalizeItemText(text)));
+    const duplicateKeys = new Set<string>();
+    const itemKeys = getItemSelectionKeys(items);
+
+    items.forEach((item, index) => {
+        const normalizedItem = normalizeItemText(item);
+        if (seenItems.has(normalizedItem)) {
+            duplicateKeys.add(itemKeys[index]);
+        } else {
+            seenItems.add(normalizedItem);
+        }
+    });
+
+    return duplicateKeys;
+};
+
+const getCategoryDuplicateItemSelectionKeys = (
+    categories: GeneratedList['categories'],
+    existingItems: Item[]
+) => {
+    const seenItems = new Set(existingItems.map(({ text }) => normalizeItemText(text)));
+    const occurrences = new Map<string, number>();
+    const duplicateKeys = new Set<string>();
+
+    for (const category of categories ?? []) {
+        const itemKeys = getItemSelectionKeys(category.items, occurrences);
+        category.items.forEach((item, index) => {
+            const normalizedItem = normalizeItemText(item);
+            if (seenItems.has(normalizedItem)) {
+                duplicateKeys.add(itemKeys[index]);
+            } else {
+                seenItems.add(normalizedItem);
+            }
+        });
+    }
+
+    return duplicateKeys;
+};
+
 interface AIListGeneratorModalProps {
     isOpen: boolean;
     onClose: () => void;
-    onSave: (name: string, items: Item[], categoryId: string, aiPrompt?: string, sections?: Section[], suggestedTodos?: string[]) => Promise<void>;
-    categories: Category[];
+    onSave?: (name: string, items: Item[], categoryId: string, aiPrompt?: string, sections?: Section[], suggestedTodos?: string[]) => Promise<void>;
+    categories?: Category[];
     onAddCategory?: (name: string) => Promise<string>;
+    existingList?: List;
+    categoryName?: string;
+    onAddToExistingList?: (items: Item[], sections?: Section[]) => Promise<void>;
 }
 
-export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOpen, onClose, onSave, categories, onAddCategory }) => {
+export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({
+    isOpen,
+    onClose,
+    onSave,
+    categories = [],
+    onAddCategory,
+    existingList,
+    categoryName,
+    onAddToExistingList,
+}) => {
+    const { t } = useTranslation();
     const [prompt, setPrompt] = useState('');
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState('');
@@ -73,6 +135,8 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
     const [newCategoryName, setNewCategoryName] = useState('');
     const [errorDetails, setErrorDetails] = useState<string | null>(null);
     const [isErrorDetailsOpen, setIsErrorDetailsOpen] = useState(false);
+    const [isPromptDraftLoading, setIsPromptDraftLoading] = useState(false);
+    const [promptDraftError, setPromptDraftError] = useState('');
     const [viewMode, setViewMode] = useState<'flat' | 'categories'>('flat');
     const [selectedModel, setSelectedModel] = useState<string>(() => {
         const configuredModel = import.meta.env.VITE_GROQ_MODEL;
@@ -85,6 +149,12 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
             return AVAILABLE_GROQ_MODELS.find((model) => model.id === configuredModel)?.id || defaultModel;
         }
     });
+    const isCompletingExistingList = existingList !== undefined;
+    const basePromptRef = useRef('');
+    const promptDraftRequestIdRef = useRef(0);
+    const promptDraftRequestKeyRef = useRef<string | null>(null);
+    const promptWasEditedRef = useRef(false);
+    const { isListening, transcript, startListening, stopListening, resetTranscript, hasSupport } = useVoiceInput();
 
     // Automatically set viewMode based on whether categories exist
     useEffect(() => {
@@ -103,9 +173,6 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
             // ignore
         }
     };
-
-    const basePromptRef = useRef('');
-    const { isListening, transcript, startListening, stopListening, resetTranscript, hasSupport } = useVoiceInput();
 
     const toggleItemSelection = (key: string) => {
         setIncludedItemKeys((current) => {
@@ -132,10 +199,59 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
     };
 
     useEffect(() => {
+        if (!isOpen) {
+            promptDraftRequestIdRef.current += 1;
+            promptDraftRequestKeyRef.current = null;
+            setIsPromptDraftLoading(false);
+            return;
+        }
+        if (!existingList) return;
+
+        const requestKey = JSON.stringify([existingList.id, existingList.name, categoryName ?? null]);
+        if (promptDraftRequestKeyRef.current === requestKey) return;
+
+        promptDraftRequestKeyRef.current = requestKey;
+        const requestId = ++promptDraftRequestIdRef.current;
+        const fallbackPrompt = categoryName
+            ? `Komplettera listan "${existingList.name}" inom kategorin "${categoryName}" med relevanta punkter som saknas. Undvik att upprepa sådant som redan finns.`
+            : `Komplettera listan "${existingList.name}" med relevanta punkter som saknas. Undvik att upprepa sådant som redan finns.`;
+        promptWasEditedRef.current = false;
+        basePromptRef.current = fallbackPrompt;
+        setPrompt(fallbackPrompt);
+        setPromptDraftError('');
+        setIsPromptDraftLoading(true);
+
+        void generatePromptDraft(existingList.name, categoryName, selectedModel)
+            .then((draft) => {
+                if (requestId === promptDraftRequestIdRef.current && !promptWasEditedRef.current) {
+                    basePromptRef.current = draft;
+                    setPrompt(draft);
+                }
+            })
+            .catch((draftError: unknown) => {
+                if (requestId === promptDraftRequestIdRef.current && !promptWasEditedRef.current) {
+                    setPromptDraftError(draftError instanceof Error ? draftError.message : String(draftError));
+                }
+            })
+            .finally(() => {
+                if (requestId === promptDraftRequestIdRef.current) {
+                    setIsPromptDraftLoading(false);
+                }
+            });
+    }, [isOpen, existingList?.id, existingList?.name, categoryName, selectedModel]);
+
+    useEffect(() => () => {
+        promptDraftRequestIdRef.current += 1;
+    }, []);
+
+    useEffect(() => {
         if (isListening && transcript) {
             const combined = basePromptRef.current
                 ? `${basePromptRef.current.trim()} ${transcript.trim()}`
                 : transcript;
+            promptWasEditedRef.current = true;
+            setIsPromptDraftLoading(false);
+            setPromptDraftError('');
             setPrompt(combined);
             setError('');
         }
@@ -175,6 +291,10 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
         setError('');
         setErrorDetails(null);
         setIsErrorDetailsOpen(false);
+        promptDraftRequestIdRef.current += 1;
+        promptDraftRequestKeyRef.current = null;
+        setIsPromptDraftLoading(false);
+        setPromptDraftError('');
         setGeneratedList(null);
         setIncludedItemKeys(new Set());
         setIncludedTodoIndexes(new Set());
@@ -189,7 +309,9 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
             stopListening();
         }
         if (!prompt.trim()) {
-            setError('Vänligen beskriv vad du vill ha för lista först.');
+            setError(isCompletingExistingList
+                ? t('ai.describeAdditionsError', 'Beskriv vad som saknas först.')
+                : 'Vänligen beskriv vad du vill ha för lista först.');
             return;
         }
 
@@ -197,15 +319,29 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
         setError('');
         setErrorDetails(null);
         setIsErrorDetailsOpen(false);
+        setPromptDraftError('');
         setGeneratedList(null);
         setIncludedItemKeys(new Set());
         setIncludedTodoIndexes(new Set());
 
         try {
-            const result = await generateListContent(prompt, selectedModel);
+            const result = existingList
+                ? await generateListContent(prompt, selectedModel, existingList.items.map((item) => item.text))
+                : await generateListContent(prompt, selectedModel);
             setGeneratedList(result);
-            setIncludedItemKeys(getGeneratedItemSelectionKeys(result));
-            setIncludedTodoIndexes(new Set((result.todos ?? []).map((_, index) => index)));
+            const selectionKeys = getGeneratedItemSelectionKeys(result);
+            if (existingList) {
+                const duplicateKeys = new Set([
+                    ...getDuplicateItemSelectionKeys(result.items, existingList.items),
+                    ...getCategoryDuplicateItemSelectionKeys(result.categories, existingList.items),
+                ]);
+                setIncludedItemKeys(new Set([...selectionKeys].filter((key) => !duplicateKeys.has(key))));
+            } else {
+                setIncludedItemKeys(selectionKeys);
+            }
+            setIncludedTodoIndexes(
+                isCompletingExistingList ? new Set() : new Set((result.todos ?? []).map((_, index) => index))
+            );
             // Auto-select categories view if AI returned categories
             setViewMode(result.categories && result.categories.length > 0 ? 'categories' : 'flat');
         } catch (err) {
@@ -232,7 +368,7 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
     const handleSave = async () => {
         if (!generatedList) return;
 
-        if (isCreatingCategory) {
+        if (!existingList && isCreatingCategory) {
             if (!newCategoryName.trim()) {
                 setError('Vänligen ange ett namn för den nya kategorin.');
                 return;
@@ -245,7 +381,7 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
                 setError('Det går tyvärr inte att skapa en kategori just nu.');
                 return;
             }
-        } else if (!selectedCategoryId) {
+        } else if (!existingList && !selectedCategoryId) {
             setError('Vänligen välj en kategori.');
             return;
         }
@@ -256,7 +392,7 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
 
         try {
             let targetCategoryId = selectedCategoryId;
-            if (isCreatingCategory && onAddCategory) {
+            if (!existingList && isCreatingCategory && onAddCategory) {
                 targetCategoryId = await onAddCategory(newCategoryName);
             }
 
@@ -266,12 +402,16 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
             const generatedCategories = generatedList.categories;
             if (viewMode === 'categories' && generatedCategories && generatedCategories.length > 0) {
                 const categoryItemKeys = getCategoryItemSelectionKeys(generatedCategories);
+                const duplicateKeys = existingList
+                    ? getCategoryDuplicateItemSelectionKeys(generatedCategories, existingList.items)
+                    : new Set<string>();
                 const selectedCategories = generatedCategories
                     .map((category, categoryIndex) => ({
                         category,
-                        items: category.items.filter((_, itemIndex) =>
-                            includedItemKeys.has(categoryItemKeys[categoryIndex][itemIndex])
-                        ),
+                        items: category.items.filter((_, itemIndex) => {
+                            const key = categoryItemKeys[categoryIndex][itemIndex];
+                            return includedItemKeys.has(key) && !duplicateKeys.has(key);
+                        }),
                     }))
                     .filter(({ items }) => items.length > 0);
 
@@ -290,8 +430,11 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
                 );
             } else {
                 const flatItemKeys = getItemSelectionKeys(generatedList.items);
+                const duplicateKeys = existingList
+                    ? getDuplicateItemSelectionKeys(generatedList.items, existingList.items)
+                    : new Set<string>();
                 formattedItems = generatedList.items.flatMap((text, index) =>
-                    includedItemKeys.has(flatItemKeys[index])
+                    includedItemKeys.has(flatItemKeys[index]) && !duplicateKeys.has(flatItemKeys[index])
                         ? [{ id: crypto.randomUUID(), text, completed: false }]
                         : []
                 );
@@ -299,7 +442,17 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
 
             const suggestedTodos = (generatedList.todos ?? [])
                 .filter((_, index) => includedTodoIndexes.has(index));
-            await onSave(generatedList.title, formattedItems, targetCategoryId, prompt, sections, suggestedTodos);
+            if (existingList) {
+                if (!onAddToExistingList) {
+                    throw new Error('Det saknas en åtgärd för att lägga till förslag i den befintliga listan.');
+                }
+                await onAddToExistingList(formattedItems, sections);
+            } else {
+                if (!onSave) {
+                    throw new Error('Det saknas en åtgärd för att spara den nya listan.');
+                }
+                await onSave(generatedList.title, formattedItems, targetCategoryId, prompt, sections, suggestedTodos);
+            }
             handleClose();
         } catch (err) {
             setError('Kunde inte spara listan. Vänligen försök igen.');
@@ -318,6 +471,21 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
         : selectedTodoCount === suggestedTodos.length
             ? true
             : 'mixed';
+    const flatDuplicateKeys = existingList && generatedList
+        ? getDuplicateItemSelectionKeys(generatedList.items, existingList.items)
+        : new Set<string>();
+    const categoryDuplicateKeys = existingList && generatedList
+        ? getCategoryDuplicateItemSelectionKeys(generatedList.categories, existingList.items)
+        : new Set<string>();
+    const visibleItemKeys = viewMode === 'categories' && generatedList?.categories?.length
+        ? categoryItemSelectionKeys.flat()
+        : flatItemSelectionKeys;
+    const visibleDuplicateKeys = viewMode === 'categories'
+        ? categoryDuplicateKeys
+        : flatDuplicateKeys;
+    const selectedItemCount = visibleItemKeys.filter(
+        (key) => includedItemKeys.has(key) && !visibleDuplicateKeys.has(key)
+    ).length;
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
@@ -328,7 +496,9 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
                         <div className="flex items-center gap-2">
                             <Sparkles className="w-5 h-5 text-purple-600 dark:text-purple-300" aria-hidden="true" />
                             <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">
-                                Skapa lista med AI
+                                {isCompletingExistingList
+                                    ? t('ai.completeListTitle', 'Komplettera lista med AI')
+                                    : 'Skapa lista med AI'}
                             </h3>
                         </div>
                         <div className="flex items-center gap-2">
@@ -363,7 +533,9 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
                         <div className="space-y-3">
                             {!generatedList && (
                                 <p className="text-sm text-gray-600 dark:text-gray-400">
-                                    Beskriv vilken typ av lista du vill skapa. AI kan även föreslå separata uppgifter att göra, som att vattna blommorna inför en resa.
+                                    {isCompletingExistingList
+                                        ? t('ai.completeListDescription', 'Beskriv vad som saknas. Befintliga punkter och avklarad status bevaras.')
+                                        : 'Beskriv vilken typ av lista du vill skapa. AI kan även föreslå separata uppgifter att göra, som att vattna blommorna inför en resa.'}
                                 </p>
                             )}
 
@@ -371,11 +543,16 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
                                 <textarea
                                     value={prompt}
                                     onChange={(e) => {
+                                        promptWasEditedRef.current = true;
+                                        setIsPromptDraftLoading(false);
+                                        setPromptDraftError('');
                                         setPrompt(e.target.value);
                                         basePromptRef.current = e.target.value;
                                         setError('');
                                     }}
-                                    placeholder="Ex: Packlista för en snowboardresa i fjällen..."
+                                    placeholder={isCompletingExistingList
+                                        ? t('ai.completeListPromptPlaceholder', 'Ex: Lägg till saker för en övernattning...')
+                                        : 'Ex: Packlista för en snowboardresa i fjällen...'}
                                     className={`w-full p-4 pr-12 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/50 text-sm focus:ring-2 focus:ring-purple-500 outline-none resize-none transition-all placeholder:text-gray-400 disabled:opacity-60 disabled:bg-gray-200 dark:disabled:bg-gray-800 disabled:text-gray-500 disabled:cursor-not-allowed ${generatedList ? 'h-20' : 'h-32'}`}
                                     disabled={isLoading || isSaving}
                                 />
@@ -396,6 +573,20 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
                                     </button>
                                 )}
                             </div>
+
+                            {isCompletingExistingList && isPromptDraftLoading && (
+                                <p className="px-1 text-xs text-gray-500 dark:text-gray-400" role="status">
+                                    {t('ai.promptDraftLoading', 'Skapar ett promptförslag utifrån listan...')}
+                                </p>
+                            )}
+                            {isCompletingExistingList && promptDraftError && (
+                                <p className="px-1 text-xs text-amber-700 dark:text-amber-300" role="alert">
+                                    {t('ai.promptDraftFailed', {
+                                        error: promptDraftError,
+                                        defaultValue: `Kunde inte skapa AI-förslag: ${promptDraftError}. Du kan skriva en egen prompt.`,
+                                    })}
+                                </p>
+                            )}
 
                             {isListening && (
                                 <div className="flex items-center gap-2 text-xs text-red-500 dark:text-red-400 font-medium px-1 animate-pulse" role="status">
@@ -461,7 +652,9 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
                                         ) : (
                                             <>
                                                 <Wand2 size={16} />
-                                                Generera list-förslag
+                                                {isCompletingExistingList
+                                                    ? t('ai.generateAdditions', 'Föreslå kompletteringar')
+                                                    : 'Generera list-förslag'}
                                             </>
                                         )}
                                     </button>
@@ -486,108 +679,174 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
                                     </button>
                                 </div>
                                 {/* Preview result */}
-                                <div className="bg-purple-50 dark:bg-purple-900/10 border border-purple-100 dark:border-purple-800/50 rounded-xl p-5 mb-5">
-                                    <h4 className="text-lg font-bold text-gray-900 dark:text-white mb-3 pb-3 border-b border-purple-200 dark:border-purple-800">
-                                        {generatedList.title}
-                                    </h4>
-
-                                    {/* View mode toggle – only when AI returned categories */}
-                                    {generatedList.categories && generatedList.categories.length > 0 && (
-                                        <div className="flex gap-1 mb-4 p-1 bg-purple-100/60 dark:bg-purple-900/30 rounded-lg w-fit">
-                                            <button
-                                                onClick={() => setViewMode('categories')}
-                                                className={`px-3 py-1 text-xs font-medium rounded-md transition-all ${
-                                                    viewMode === 'categories'
-                                                        ? 'bg-white dark:bg-gray-800 text-purple-700 dark:text-purple-300 shadow-sm'
-                                                        : 'text-purple-500 dark:text-purple-400 hover:text-purple-700 dark:hover:text-purple-200'
-                                                }`}
-                                            >
-                                                Med kategorier
-                                            </button>
-                                            <button
-                                                onClick={() => setViewMode('flat')}
-                                                className={`px-3 py-1 text-xs font-medium rounded-md transition-all ${
-                                                    viewMode === 'flat'
-                                                        ? 'bg-white dark:bg-gray-800 text-purple-700 dark:text-purple-300 shadow-sm'
-                                                        : 'text-purple-500 dark:text-purple-400 hover:text-purple-700 dark:hover:text-purple-200'
-                                                }`}
-                                            >
-                                                Platt lista
-                                            </button>
-                                        </div>
-                                    )}
-
-                                    {viewMode === 'categories' && generatedList.categories && generatedList.categories.length > 0 ? (
-                                        <div className="space-y-4 max-h-60 overflow-y-auto pr-2 custom-scrollbar">
-                                            {generatedList.categories.map((cat, categoryIndex) => (
-                                                <div key={cat.name}>
-                                                    <h5 className="text-xs font-semibold uppercase tracking-wider text-purple-600 dark:text-purple-400 mb-1.5">
-                                                        {cat.name}
-                                                    </h5>
-                                                    <ul className="space-y-1.5">
-                                                        {cat.items.map((item, i) => (
-                                                            <li key={i} className="flex items-center gap-2">
-                                                                <RoundCheckbox
-                                                                    label={`Ta med: ${item}`}
-                                                                    checked={includedItemKeys.has(categoryItemSelectionKeys[categoryIndex][i])}
-                                                                    onChange={() => toggleItemSelection(categoryItemSelectionKeys[categoryIndex][i])}
-                                                                />
-                                                                <span className="text-gray-700 dark:text-gray-300 text-sm">{item}</span>
-                                                            </li>
-                                                        ))}
-                                                    </ul>
-                                                </div>
-                                            ))}
-                                        </div>
-                                    ) : (
-                                        <ul className="space-y-2 max-h-60 overflow-y-auto pr-2 custom-scrollbar">
-                                            {generatedList.items.map((item, index) => (
-                                                <li key={index} className="flex items-center gap-2">
-                                                    <RoundCheckbox
-                                                        label={`Ta med: ${item}`}
-                                                        checked={includedItemKeys.has(flatItemSelectionKeys[index])}
-                                                        onChange={() => toggleItemSelection(flatItemSelectionKeys[index])}
-                                                    />
-                                                    <span className="text-gray-700 dark:text-gray-300 text-sm">{item}</span>
-                                                </li>
-                                            ))}
-                                        </ul>
-                                    )}
-
-                                    {generatedList.todos && generatedList.todos.length > 0 && (
-                                        <div className="mt-5 border-t border-purple-200 pt-4 dark:border-purple-800">
-                                            <div className="flex items-center gap-2 text-sm font-semibold text-gray-800 dark:text-gray-100">
-                                                <RoundCheckbox
-                                                    label="Föreslagna uppgifter"
-                                                    checked={todoSelectionState}
-                                                    onChange={() => setIncludedTodoIndexes(
-                                                        selectedTodoCount === suggestedTodos.length
-                                                            ? new Set()
-                                                            : new Set(suggestedTodos.map((_, index) => index))
-                                                    )}
-                                                />
-                                                Föreslagna uppgifter
-                                            </div>
-                                            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                                                Sparas som Att göra-uppgifter kopplade till listan.
-                                            </p>
-                                            <ul className="mt-2 space-y-1.5">
-                                                {generatedList.todos.map((todo, index) => (
-                                                    <li key={`${todo}-${index}`} className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
-                                                        <RoundCheckbox
-                                                            label={`Ta med uppgift: ${todo}`}
-                                                            checked={includedTodoIndexes.has(index)}
-                                                            onChange={() => toggleTodoSelection(index)}
-                                                        />
-                                                        <span>{todo}</span>
-                                                    </li>
-                                                ))}
+                                <div className={`grid gap-4 ${existingList ? 'md:grid-cols-2' : ''}`}>
+                                    {existingList && (
+                                        <section className="min-w-0 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/40 p-4">
+                                            <h4 className="mb-3 border-b border-gray-200 pb-2 text-base font-bold text-gray-900 dark:border-gray-700 dark:text-white">
+                                                {t('ai.currentList', 'Nuvarande lista')}: {existingList.name}
+                                            </h4>
+                                            <ul className="max-h-72 space-y-2 overflow-y-auto pr-2 custom-scrollbar">
+                                                {existingList.items.map((item) => {
+                                                    const sectionName = existingList.sections?.find(
+                                                        (section) => section.id === item.sectionId
+                                                    )?.name;
+                                                    return (
+                                                        <li key={item.id} className="flex items-start gap-2 text-sm">
+                                                            <span className={`mt-0.5 flex h-4 w-4 flex-shrink-0 items-center justify-center rounded-full border ${
+                                                                item.completed
+                                                                    ? 'border-gray-400 bg-gray-400 text-white'
+                                                                    : 'border-gray-300 dark:border-gray-600'
+                                                            }`}>
+                                                                {item.completed && <Check size={10} strokeWidth={3} aria-hidden="true" />}
+                                                            </span>
+                                                            <span className="min-w-0 flex-1">
+                                                                <span className={item.completed ? 'text-gray-400 line-through dark:text-gray-500' : 'text-gray-700 dark:text-gray-300'}>
+                                                                    {item.text}
+                                                                </span>
+                                                                {sectionName && (
+                                                                    <span className="ml-1 text-xs text-gray-400">· {sectionName}</span>
+                                                                )}
+                                                            </span>
+                                                        </li>
+                                                    );
+                                                })}
+                                                {existingList.items.length === 0 && (
+                                                    <li className="text-sm text-gray-500">{t('ai.emptyCurrentList', 'Listan har inga punkter än.')}</li>
+                                                )}
                                             </ul>
-                                        </div>
+                                        </section>
                                     )}
+
+                                    <div className="min-w-0 rounded-xl border border-purple-100 bg-purple-50 p-4 dark:border-purple-800/50 dark:bg-purple-900/10">
+                                        <h4 className="mb-3 border-b border-purple-200 pb-2 text-base font-bold text-gray-900 dark:border-purple-800 dark:text-white">
+                                            {existingList
+                                                ? t('ai.suggestionsFor', { name: existingList.name, defaultValue: `Förslag till ${existingList.name}` })
+                                                : generatedList.title}
+                                        </h4>
+
+                                        {generatedList.categories && generatedList.categories.length > 0 && (
+                                            <div className="mb-4 flex w-fit gap-1 rounded-lg bg-purple-100/60 p-1 dark:bg-purple-900/30">
+                                                <button
+                                                    onClick={() => setViewMode('categories')}
+                                                    className={`rounded-md px-3 py-1 text-xs font-medium transition-all ${
+                                                        viewMode === 'categories'
+                                                            ? 'bg-white text-purple-700 shadow-sm dark:bg-gray-800 dark:text-purple-300'
+                                                            : 'text-purple-500 hover:text-purple-700 dark:text-purple-400 dark:hover:text-purple-200'
+                                                    }`}
+                                                >
+                                                    Med kategorier
+                                                </button>
+                                                <button
+                                                    onClick={() => setViewMode('flat')}
+                                                    className={`rounded-md px-3 py-1 text-xs font-medium transition-all ${
+                                                        viewMode === 'flat'
+                                                            ? 'bg-white text-purple-700 shadow-sm dark:bg-gray-800 dark:text-purple-300'
+                                                            : 'text-purple-500 hover:text-purple-700 dark:text-purple-400 dark:hover:text-purple-200'
+                                                    }`}
+                                                >
+                                                    Platt lista
+                                                </button>
+                                            </div>
+                                        )}
+
+                                        {existingList && (
+                                            <p className="mb-3 text-xs text-gray-500 dark:text-gray-400">
+                                                {t('ai.duplicateHint', 'Förslag som redan finns i listan kan inte läggas till igen.')}
+                                            </p>
+                                        )}
+
+                                        {viewMode === 'categories' && generatedList.categories && generatedList.categories.length > 0 ? (
+                                            <div className="max-h-72 space-y-4 overflow-y-auto pr-2 custom-scrollbar">
+                                                {generatedList.categories.map((cat, categoryIndex) => (
+                                                    <div key={cat.name}>
+                                                        <h5 className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-purple-600 dark:text-purple-400">
+                                                            {cat.name}
+                                                        </h5>
+                                                        <ul className="space-y-1.5">
+                                                            {cat.items.map((item, i) => {
+                                                                const key = categoryItemSelectionKeys[categoryIndex][i];
+                                                                const isDuplicate = categoryDuplicateKeys.has(key);
+                                                                return (
+                                                                    <li key={i} className="flex items-center gap-2">
+                                                                        <RoundCheckbox
+                                                                            label={`Ta med: ${item}`}
+                                                                            checked={includedItemKeys.has(key)}
+                                                                            disabled={isDuplicate}
+                                                                            onChange={() => toggleItemSelection(key)}
+                                                                        />
+                                                                        <span className="min-w-0 flex-1 text-sm text-gray-700 dark:text-gray-300">{item}</span>
+                                                                        {isDuplicate && (
+                                                                            <span className="text-xs text-gray-500 dark:text-gray-400">
+                                                                                {t('ai.alreadyExists', 'Finns redan')}
+                                                                            </span>
+                                                                        )}
+                                                                    </li>
+                                                                );
+                                                            })}
+                                                        </ul>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        ) : (
+                                            <ul className="max-h-72 space-y-2 overflow-y-auto pr-2 custom-scrollbar">
+                                                {generatedList.items.map((item, index) => {
+                                                    const key = flatItemSelectionKeys[index];
+                                                    const isDuplicate = flatDuplicateKeys.has(key);
+                                                    return (
+                                                        <li key={index} className="flex items-center gap-2">
+                                                            <RoundCheckbox
+                                                                label={`Ta med: ${item}`}
+                                                                checked={includedItemKeys.has(key)}
+                                                                disabled={isDuplicate}
+                                                                onChange={() => toggleItemSelection(key)}
+                                                            />
+                                                            <span className="min-w-0 flex-1 text-sm text-gray-700 dark:text-gray-300">{item}</span>
+                                                            {isDuplicate && (
+                                                                <span className="text-xs text-gray-500 dark:text-gray-400">
+                                                                    {t('ai.alreadyExists', 'Finns redan')}
+                                                                </span>
+                                                            )}
+                                                        </li>
+                                                    );
+                                                })}
+                                            </ul>
+                                        )}
+
+                                        {!existingList && generatedList.todos && generatedList.todos.length > 0 && (
+                                            <div className="mt-5 border-t border-purple-200 pt-4 dark:border-purple-800">
+                                                <div className="flex items-center gap-2 text-sm font-semibold text-gray-800 dark:text-gray-100">
+                                                    <RoundCheckbox
+                                                        label="Föreslagna uppgifter"
+                                                        checked={todoSelectionState}
+                                                        onChange={() => setIncludedTodoIndexes(
+                                                            selectedTodoCount === suggestedTodos.length
+                                                                ? new Set()
+                                                                : new Set(suggestedTodos.map((_, index) => index))
+                                                        )}
+                                                    />
+                                                    Föreslagna uppgifter
+                                                </div>
+                                                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                                                    Sparas som Att göra-uppgifter kopplade till listan.
+                                                </p>
+                                                <ul className="mt-2 space-y-1.5">
+                                                    {generatedList.todos.map((todo, index) => (
+                                                        <li key={`${todo}-${index}`} className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+                                                            <RoundCheckbox
+                                                                label={`Ta med uppgift: ${todo}`}
+                                                                checked={includedTodoIndexes.has(index)}
+                                                                onChange={() => toggleTodoSelection(index)}
+                                                            />
+                                                            <span>{todo}</span>
+                                                        </li>
+                                                    ))}
+                                                </ul>
+                                            </div>
+                                        )}
+                                    </div>
                                 </div>
 
-                                <div className="space-y-2 mb-6">
+                                {!existingList && <div className="space-y-2 mb-6">
                                     <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
                                         Spara listan i kategori
                                     </label>
@@ -652,7 +911,7 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
                                             )}
                                         </div>
                                     )}
-                                </div>
+                                </div>}
 
                                 {error && (
                                     <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-xl p-4 mb-4 flex items-start gap-3 animate-in fade-in slide-in-from-top-2 duration-200 shadow-sm border-l-4 border-l-red-500">
@@ -695,7 +954,7 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
                                     </button>
                                     <button
                                         onClick={handleSave}
-                                        disabled={isSaving}
+                                        disabled={isSaving || (existingList !== undefined && selectedItemCount === 0)}
                                         className="px-6 py-2 text-sm font-medium text-white bg-green-600 hover:bg-green-700 rounded-lg shadow-sm transition-colors disabled:opacity-50 flex items-center gap-2"
                                     >
                                         {isSaving ? (
@@ -704,7 +963,9 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
                                                 Sparar...
                                             </>
                                         ) : (
-                                            'Spara i mina listor'
+                                            existingList
+                                                ? t('ai.addSelectedItems', { count: selectedItemCount, defaultValue: `Lägg till ${selectedItemCount} valda punkter` })
+                                                : 'Spara i mina listor'
                                         )}
                                     </button>
                                 </div>

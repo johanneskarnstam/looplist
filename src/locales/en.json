@@ -19,6 +19,22 @@
         "reload": "Update & Reload",
         "whatsNew": "What's new?"
     },
+    "ai": {
+        "completeList": "Complete with AI",
+        "completeListTitle": "Complete list with AI",
+        "completeListDescription": "Describe what's missing. Existing items are sent to Groq as context; completion status and sections are preserved.",
+        "completeListPromptPlaceholder": "E.g. Add items for an overnight stay...",
+        "describeAdditionsError": "Describe what's missing first.",
+        "promptDraftLoading": "Drafting a prompt based on this list...",
+        "promptDraftFailed": "Could not create an AI prompt: {{error}}. You can write your own prompt.",
+        "generateAdditions": "Suggest additions",
+        "currentList": "Current list",
+        "emptyCurrentList": "The list has no items yet.",
+        "suggestionsFor": "Suggestions for {{name}}",
+        "duplicateHint": "Suggestions already in the list cannot be added again.",
+        "alreadyExists": "Already exists",
+        "addSelectedItems": "Add {{count}} selected items"
+    },
     "categories": {
         "title": "Categories and lists",
         "newPlaceholder": "New Category...",

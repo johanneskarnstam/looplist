@@ -1,7 +1,31 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { AIListGeneratorModal } from './AIListGeneratorModal';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import * as aiService from '../services/aiService';
+
+vi.mock('react-i18next', () => ({
+    useTranslation: () => ({
+        t: (key: string, options?: { defaultValue?: string; name?: string; count?: number; error?: string }) => {
+            const translations: Record<string, string> = {
+                'ai.completeListTitle': 'Komplettera lista med AI',
+                'ai.completeListDescription': 'Beskriv vad som saknas. Befintliga punkter skickas till Groq som kontext; avklarad status och sektioner bevaras.',
+                'ai.completeListPromptPlaceholder': 'Ex: Lägg till saker för en övernattning...',
+                'ai.promptDraftLoading': 'Skapar ett promptförslag utifrån listan...',
+                'ai.promptDraftFailed': 'Kunde inte skapa AI-förslag: {{error}}. Du kan skriva en egen prompt.',
+                'ai.generateAdditions': 'Föreslå kompletteringar',
+                'ai.currentList': 'Nuvarande lista',
+                'ai.suggestionsFor': 'Förslag till {{name}}',
+                'ai.duplicateHint': 'Förslag som redan finns i listan kan inte läggas till igen.',
+                'ai.alreadyExists': 'Finns redan',
+                'ai.addSelectedItems': 'Lägg till {{count}} valda punkter',
+            };
+            return (translations[key] ?? options?.defaultValue ?? key)
+                .replace('{{name}}', options?.name ?? '')
+                .replace('{{error}}', options?.error ?? '')
+                .replace('{{count}}', String(options?.count ?? ''));
+        },
+    }),
+}));
 
 // Mock aiService
 vi.mock('../services/aiService', async (importOriginal) => {
@@ -9,6 +33,7 @@ vi.mock('../services/aiService', async (importOriginal) => {
     return {
         ...actual,
         generateListContent: vi.fn(),
+        generatePromptDraft: vi.fn(),
     };
 });
 
@@ -36,6 +61,9 @@ describe('AIListGeneratorModal', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         localStorage.removeItem('looplist_groq_model');
+        vi.mocked(aiService.generatePromptDraft).mockResolvedValue(
+            'Komplettera listan med relevanta saker som saknas.'
+        );
         mockVoiceState = {
             isListening: false,
             transcript: '',
@@ -220,6 +248,164 @@ describe('AIListGeneratorModal', () => {
                 ['Take out the trash']
             );
         });
+    });
+
+    it('prefills an editable Swedish prompt draft using the list and category names', async () => {
+        const draft = 'Komplettera gymväskan med relevanta saker för träning.';
+        vi.mocked(aiService.generatePromptDraft).mockResolvedValueOnce(draft);
+
+        render(
+            <AIListGeneratorModal
+                isOpen={true}
+                onClose={mockOnClose}
+                existingList={{
+                    id: 'list1',
+                    name: 'Gymväska',
+                    categoryId: 'cat1',
+                    items: [],
+                }}
+                categoryName="Träning"
+                onAddToExistingList={vi.fn().mockResolvedValue(undefined)}
+            />
+        );
+
+        const promptField = screen.getByPlaceholderText('Ex: Lägg till saker för en övernattning...');
+        await waitFor(() => expect(promptField).toHaveValue(draft));
+
+        expect(aiService.generatePromptDraft).toHaveBeenCalledWith(
+            'Gymväska',
+            'Träning',
+            'openai/gpt-oss-20b'
+        );
+        expect(aiService.generateListContent).not.toHaveBeenCalled();
+    });
+
+    it('keeps the local prompt fallback and shows a non-blocking message if drafting fails', async () => {
+        let rejectDraft!: (error: Error) => void;
+        vi.mocked(aiService.generatePromptDraft).mockImplementationOnce(
+            () => new Promise((_, reject) => {
+                rejectDraft = reject;
+            })
+        );
+
+        render(
+            <AIListGeneratorModal
+                isOpen={true}
+                onClose={mockOnClose}
+                existingList={{
+                    id: 'list1',
+                    name: 'Gymväska',
+                    categoryId: 'cat1',
+                    items: [],
+                }}
+                categoryName="Träning"
+                onAddToExistingList={vi.fn().mockResolvedValue(undefined)}
+            />
+        );
+
+        const promptField = screen.getByPlaceholderText('Ex: Lägg till saker för en övernattning...');
+        expect((promptField as HTMLTextAreaElement).value).toContain('Gymväska');
+        await act(async () => rejectDraft(new Error('Groq is offline')));
+        expect(await screen.findByRole('alert')).toHaveTextContent('Groq is offline');
+        expect((promptField as HTMLTextAreaElement).value).toContain('Träning');
+    });
+
+    it('does not overwrite prompt text edited while the AI draft is loading', async () => {
+        let resolveDraft!: (draft: string) => void;
+        vi.mocked(aiService.generatePromptDraft).mockImplementationOnce(
+            () => new Promise((resolve) => {
+                resolveDraft = resolve;
+            })
+        );
+
+        render(
+            <AIListGeneratorModal
+                isOpen={true}
+                onClose={mockOnClose}
+                existingList={{
+                    id: 'list1',
+                    name: 'Gymväska',
+                    categoryId: 'cat1',
+                    items: [],
+                }}
+                categoryName="Träning"
+                onAddToExistingList={vi.fn().mockResolvedValue(undefined)}
+            />
+        );
+
+        const promptField = screen.getByPlaceholderText('Ex: Lägg till saker för en övernattning...');
+        fireEvent.change(promptField, { target: { value: 'Min egen justerade prompt' } });
+
+        await act(async () => {
+            resolveDraft('AI-genererat förslag som inte ska ersätta texten');
+        });
+
+        expect(promptField).toHaveValue('Min egen justerade prompt');
+    });
+
+    it('proposes only missing items for an existing list and appends the selected ones', async () => {
+        const existingList = {
+            id: 'list1',
+            name: 'Weekend trip',
+            categoryId: 'cat1',
+            sections: [{ id: 'section1', name: 'Essentials', order: 0 }],
+            items: [
+                { id: 'item1', text: 'Passport', completed: true, sectionId: 'section1' },
+                { id: 'item2', text: 'Socks', completed: false, sectionId: 'section1' },
+            ],
+        };
+        const onAddToExistingList = vi.fn().mockResolvedValue(undefined);
+        vi.mocked(aiService.generateListContent).mockResolvedValue({
+            title: 'Weekend trip',
+            items: ['passport', 'Rain jacket', 'Travel adapter'],
+            categories: [{ name: 'Essentials', items: ['passport', 'Rain jacket', 'Travel adapter'] }],
+            todos: ['Water the plants'],
+        });
+
+        render(
+            <AIListGeneratorModal
+                isOpen={true}
+                onClose={mockOnClose}
+                existingList={existingList}
+                categoryName="Travel"
+                onAddToExistingList={onAddToExistingList}
+            />
+        );
+
+        fireEvent.change(screen.getByPlaceholderText('Ex: Lägg till saker för en övernattning...'), {
+            target: { value: 'What should I pack for a weekend trip?' },
+        });
+        fireEvent.click(screen.getByText('Föreslå kompletteringar'));
+
+        const duplicateCheckbox = await screen.findByRole('checkbox', { name: 'Ta med: passport' });
+        const rainJacketCheckbox = screen.getByRole('checkbox', { name: 'Ta med: Rain jacket' });
+        const adapterCheckbox = screen.getByRole('checkbox', { name: 'Ta med: Travel adapter' });
+        expect(duplicateCheckbox).toBeDisabled();
+        expect(duplicateCheckbox).not.toBeChecked();
+        expect(rainJacketCheckbox).toBeChecked();
+        expect(adapterCheckbox).toBeChecked();
+        expect(screen.getByText('Nuvarande lista: Weekend trip')).toBeDefined();
+        expect(aiService.generateListContent).toHaveBeenCalledWith(
+            'What should I pack for a weekend trip?',
+            'openai/gpt-oss-20b',
+            ['Passport', 'Socks']
+        );
+        expect(aiService.generatePromptDraft).toHaveBeenCalledWith(
+            'Weekend trip',
+            'Travel',
+            'openai/gpt-oss-20b'
+        );
+
+        fireEvent.click(rainJacketCheckbox);
+        fireEvent.click(screen.getByRole('button', { name: 'Lägg till 1 valda punkter' }));
+
+        await waitFor(() => {
+            expect(onAddToExistingList).toHaveBeenCalledWith(
+                [expect.objectContaining({ text: 'Travel adapter', completed: false, sectionId: expect.any(String) })],
+                [expect.objectContaining({ name: 'Essentials', order: 0 })]
+            );
+        });
+        expect(mockOnSave).not.toHaveBeenCalled();
     });
 
     it('does not save AI-suggested todos when they are unchecked', async () => {
