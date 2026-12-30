@@ -587,12 +587,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 }
             }
 
-            const remappedItems: Item[] = items.map(item => ({
-                ...item,
-                sectionId: item.sectionId
-                    ? (sectionIdMap.get(item.sectionId) ?? item.sectionId)
-                    : item.sectionId,
-            }));
+            const remappedItems: Item[] = items.map(item => {
+                if (!item.sectionId) return item;
+                return {
+                    ...item,
+                    sectionId: sectionIdMap.get(item.sectionId) ?? item.sectionId,
+                };
+            });
 
             await listsSync.updateItem(listId, {
                 items: [...existingItems, ...remappedItems],

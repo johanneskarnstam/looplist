@@ -65,6 +65,24 @@ describe('aiService - generateListContent', () => {
         expect(request.response_format.json_schema.strict).toBe(true);
     });
 
+    it('sends existing list items as reference when generating additions', async () => {
+        vi.stubEnv('VITE_GROQ_API_KEY', 'test-groq-key');
+        mockFetch.mockResolvedValueOnce(groqResponse(JSON.stringify({
+            title: 'Weekend trip',
+            items: ['Rain jacket'],
+            categories: [],
+            todos: [],
+        })));
+
+        const { generateListContent } = await import('./aiService');
+        await generateListContent('What am I missing for a weekend trip?', undefined, ['Passport', 'Socks']);
+
+        const request = JSON.parse(mockFetch.mock.calls[0][1].body);
+        expect(request.messages[0].content).toContain('Föreslå endast punkter som saknas');
+        expect(request.messages[1].content).toContain('What am I missing for a weekend trip?');
+        expect(request.messages[1].content).toContain('- Passport\n- Socks');
+    });
+
     it('normalizes suggested categories and todos', async () => {
         vi.stubEnv('VITE_GROQ_API_KEY', 'test-groq-key');
         mockFetch.mockResolvedValueOnce(groqResponse(JSON.stringify({
@@ -133,5 +151,58 @@ describe('aiService - generateListContent', () => {
 
         const { generateListContent } = await import('./aiService');
         await expect(generateListContent('test')).rejects.toThrow(/Nätverksfel.*Groq/);
+    });
+});
+
+describe('aiService - generatePromptDraft', () => {
+    beforeEach(() => {
+        vi.resetModules();
+        mockFetch.mockReset();
+        vi.stubGlobal('fetch', mockFetch);
+        vi.stubEnv('VITE_GROQ_API_KEY', 'test-groq-key');
+        vi.stubEnv('VITE_GROQ_MODEL', '');
+    });
+
+    afterEach(() => {
+        vi.unstubAllEnvs();
+        vi.unstubAllGlobals();
+    });
+
+    it('requests a concise Swedish prompt draft using the list and category names', async () => {
+        mockFetch.mockResolvedValueOnce(groqResponse('  Komplettera gymväskan med relevanta saker för träning.  '));
+
+        const { generatePromptDraft } = await import('./aiService');
+        const draft = await generatePromptDraft('Gymväska', 'Träning', 'openai/gpt-oss-20b');
+
+        expect(draft).toBe('Komplettera gymväskan med relevanta saker för träning.');
+        const request = JSON.parse(mockFetch.mock.calls[0][1].body);
+        expect(request.model).toBe('openai/gpt-oss-20b');
+        expect(request.messages[0].content).toContain('naturlig svenska');
+        expect(request.messages[1].content).toBe(JSON.stringify({
+            listName: 'Gymväska',
+            categoryName: 'Träning',
+        }));
+        expect(request.max_completion_tokens).toBe(256);
+        expect(request.response_format).toBeUndefined();
+    });
+
+    it('allows a missing category and rejects an empty draft', async () => {
+        mockFetch.mockResolvedValueOnce(groqResponse('  '));
+
+        const { generatePromptDraft } = await import('./aiService');
+        await expect(generatePromptDraft('Gymväska')).rejects.toThrow(/tomt promptförslag/i);
+
+        const request = JSON.parse(mockFetch.mock.calls[0][1].body);
+        expect(request.messages[1].content).toBe(JSON.stringify({
+            listName: 'Gymväska',
+            categoryName: null,
+        }));
+    });
+
+    it('surfaces Groq request errors for the caller to handle', async () => {
+        mockFetch.mockResolvedValueOnce(groqResponse('', 429));
+
+        const { generatePromptDraft } = await import('./aiService');
+        await expect(generatePromptDraft('Gymväska', 'Träning')).rejects.toThrow(/användningsgräns/);
     });
 });

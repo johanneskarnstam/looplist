@@ -19,6 +19,22 @@
     "reload": "Uppdatera & Ladda om",
     "whatsNew": "Vad är nytt?"
   },
+  "ai": {
+    "completeList": "Komplettera med AI",
+    "completeListTitle": "Komplettera lista med AI",
+    "completeListDescription": "Beskriv vad som saknas. Befintliga punkter skickas till Groq som kontext; avklarad status och sektioner bevaras.",
+    "completeListPromptPlaceholder": "Ex: Lägg till saker för en övernattning...",
+    "describeAdditionsError": "Beskriv vad som saknas först.",
+    "promptDraftLoading": "Skapar ett promptförslag utifrån listan...",
+    "promptDraftFailed": "Kunde inte skapa AI-förslag: {{error}}. Du kan skriva en egen prompt.",
+    "generateAdditions": "Föreslå kompletteringar",
+    "currentList": "Nuvarande lista",
+    "emptyCurrentList": "Listan har inga punkter än.",
+    "suggestionsFor": "Förslag till {{name}}",
+    "duplicateHint": "Förslag som redan finns i listan kan inte läggas till igen.",
+    "alreadyExists": "Finns redan",
+    "addSelectedItems": "Lägg till {{count}} valda punkter"
+  },
   "categories": {
     "title": "Kategorier och listor",
     "newPlaceholder": "Ny kategori...",
