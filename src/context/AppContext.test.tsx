@@ -125,6 +125,28 @@ describe('AppContext - Combinations', () => {
         expect(mockDeleteItem).toHaveBeenCalledWith('combo1');
     });
 
+    it('undoing an item deletion restores only one copy of the item', async () => {
+        const { result } = renderHook(() => useApp(), { wrapper: AppProvider });
+
+        await act(async () => {
+            await result.current.deleteItem('list2', 'i1');
+        });
+
+        expect(mockUpdateItem).toHaveBeenCalledWith('list2', { items: [] });
+        const undoAction = mockShowToast.mock.calls[0]?.[2];
+        expect(undoAction).toBeDefined();
+
+        await act(async () => {
+            await undoAction?.onClick();
+        });
+
+        const restoredListUpdate = mockUpdateItem.mock.calls.at(-1);
+        expect(restoredListUpdate?.[0]).toBe('list2');
+        expect(restoredListUpdate?.[1].items).toEqual([
+            expect.objectContaining({ id: 'i1', text: 'Item' }),
+        ]);
+    });
+
     it('deleteList cascades correctly (Update 3+ lists, Delete 2 lists)', async () => {
         const { result } = renderHook(() => useApp(), { wrapper: AppProvider });
 

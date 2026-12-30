@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 
 import { Category, List, Item, Todo, ExecutionSession, ListCombination, ListSettings, Section } from '../types';
@@ -84,6 +84,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             items: l.items || []
         }));
     }, [listsSync.data]);
+    const processedListsRef = useRef(processedLists);
+
+    useEffect(() => {
+        processedListsRef.current = processedLists;
+    }, [processedLists]);
 
     const [theme, setTheme] = useState<'light' | 'dark'>('light');
     const [searchQuery, setSearchQuery] = useState('');
@@ -360,16 +365,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 showToast(t('toasts.itemDeleted'), 'info', {
                     label: t('common.undo'),
                     onClick: async () => {
-                        // We need to fetch the latest state of the list before adding back
-                        // But since we are inside the closure, we might need to rely on the fact that
-                        // updateListItems handles the update.
-                        // Ideally we should get the latest list from the sync hook, but we can't await it here easily in the same way.
-                        // However, for undo, we can just push the item back to the list we have reference to, 
-                        // or better, get the current list from the data array if possible, but that's hard in a callback.
-                        // A simple approach:
-                        const currentList = processedLists.find((l: List) => l.id === listId);
+                        const currentList = processedListsRef.current.find((l: List) => l.id === listId);
                         if (currentList) {
-                            await updateListItems(listId, [...currentList.items, itemToDelete]);
+                            const itemsWithoutDeleted = currentList.items.filter((item) => item.id !== itemId);
+                            await updateListItems(listId, [...itemsWithoutDeleted, itemToDelete]);
                         }
                     }
                 });
