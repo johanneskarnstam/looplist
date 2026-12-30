@@ -1,8 +1,9 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { CategoryView } from './CategoryView';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import * as AppContext from '../context/AppContext';
+import { Item, Section } from '../types';
 
 // Mock i18next
 vi.mock('react-i18next', () => ({
@@ -48,7 +49,19 @@ vi.mock('./ImportListModal', () => ({
 }));
 
 vi.mock('./AIListGeneratorModal', () => ({
-    AIListGeneratorModal: ({ isOpen }: { isOpen: boolean }) => isOpen ? <div data-testid="ai-list-modal">AI Modal</div> : null
+    AIListGeneratorModal: ({
+        isOpen,
+        onSave,
+    }: {
+        isOpen: boolean;
+        onSave: (name: string, items: Item[], categoryId: string, aiPrompt?: string, sections?: Section[], suggestedTodos?: string[]) => Promise<void>;
+    }) => isOpen ? (
+        <div data-testid="ai-list-modal">
+            <button onClick={() => onSave('Trip list', [], 'cat1', 'trip prompt', undefined, ['Water plants'])}>
+                Save AI list
+            </button>
+        </div>
+    ) : null
 }));
 
 // Mock Lucide icons
@@ -71,6 +84,10 @@ vi.mock('lucide-react', () => ({
 const mockAddCategory = vi.fn();
 const mockAddCombination = vi.fn();
 const mockArchiveList = vi.fn();
+const mockAddList = vi.fn();
+const mockAddTodo = vi.fn();
+const mockUpdateListItems = vi.fn();
+const mockUpdateListSettings = vi.fn();
 
 describe('CategoryView', () => {
     beforeEach(() => {
@@ -96,10 +113,12 @@ describe('CategoryView', () => {
             reorderCategories: vi.fn(),
             addSession: vi.fn(),
             sessions: [],
-            updateListItems: vi.fn(),
+            updateListItems: mockUpdateListItems,
             completeSession: vi.fn(),
             deleteSession: vi.fn(),
-            addList: vi.fn(),
+            addList: mockAddList,
+            addTodo: mockAddTodo,
+            updateListSettings: mockUpdateListSettings,
             deleteList: vi.fn(),
             copyList: vi.fn(),
             moveList: vi.fn(),
@@ -175,5 +194,30 @@ describe('CategoryView', () => {
         fireEvent.click(importButton);
 
         expect(screen.getByTestId('import-list-modal')).toBeDefined();
+    });
+
+    it('saves AI-suggested tasks as todos linked to the new list', async () => {
+        mockAddList.mockResolvedValue('new-list');
+        mockAddTodo.mockResolvedValue(undefined);
+        mockUpdateListItems.mockResolvedValue(undefined);
+        mockUpdateListSettings.mockResolvedValue(undefined);
+        renderComponent();
+
+        await act(async () => {
+            fireEvent.click(screen.getByTitle('Skapa med AI'));
+        });
+        await act(async () => {
+            fireEvent.click(screen.getByText('Save AI list'));
+        });
+
+        await vi.waitFor(() => {
+            expect(mockAddTodo).toHaveBeenCalledWith('Water plants', '', 'low', 'new-list');
+        });
+        expect(mockAddList).toHaveBeenCalledWith('Trip list', 'cat1', undefined);
+        expect(mockUpdateListItems).toHaveBeenCalledWith('new-list', []);
+        expect(mockUpdateListSettings).toHaveBeenCalledWith('new-list', expect.objectContaining({
+            isAIGenerated: true,
+            aiPrompt: 'trip prompt',
+        }));
     });
 });

@@ -15,6 +15,7 @@ export interface GeneratedList {
     title: string;
     items: string[];
     categories?: GeneratedCategory[];
+    todos?: string[];
 }
 
 export class AIError extends Error {
@@ -34,9 +35,7 @@ export interface AIModelOption {
 }
 
 export const AVAILABLE_GEMINI_MODELS: AIModelOption[] = [
-    { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash', description: 'Snabb & stabil' },
     { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash', description: 'Nyast & smartast' },
-    { id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro', description: 'Hög precision' },
 ];
 
 export const generateListContent = async (prompt: string, modelOverride?: string): Promise<GeneratedList> => {
@@ -48,7 +47,7 @@ export const generateListContent = async (prompt: string, modelOverride?: string
         const modelName = modelOverride || import.meta.env.VITE_GEMINI_MODEL || "gemini-3.8-flash";
         const model = genAI.getGenerativeModel({
             model: modelName,
-            systemInstruction: 'Du är en expert på att skapa strukturerade listor. Ta hänsyn till alla detaljer i användarens prompt. Svara ALLTID med ett strikt JSON-objekt. Om listans innehåll logiskt kan grupperas i 2–5 kategorier, inkludera ett "categories"-fält. Om ingen tydlig gruppering finns, utelämna "categories". Format med kategorier: { "title": string, "items": string[], "categories": [{ "name": string, "items": string[] }] }. Format utan kategorier: { "title": string, "items": string[] }. Ge inga förklaringar eller annan text, bara JSON.'
+            systemInstruction: 'Du är en expert på att skapa strukturerade listor. Ta hänsyn till alla detaljer i användarens prompt. Svara ALLTID med ett strikt JSON-objekt. "items" ska innehålla saker som användaren vill samla eller komma ihåg. Föreslå också relevanta praktiska uppgifter att utföra före eller under aktiviteten, som separata strängar i det valfria fältet "todos". Hitta inte på uppgifter som saknar relevans; utelämna "todos" om det inte finns några naturliga uppgifter. Håll uppgifterna åtskilda från "items". Om listans innehåll logiskt kan grupperas i 2–5 kategorier, inkludera ett "categories"-fält. Om ingen tydlig gruppering finns, utelämna "categories". Format: { "title": string, "items": string[], "categories"?: [{ "name": string, "items": string[] }], "todos"?: string[] }. Ge inga förklaringar eller annan text, bara JSON.'
         });
 
         const result = await model.generateContent(prompt);
@@ -76,6 +75,18 @@ export const generateListContent = async (prompt: string, modelOverride?: string
                     (cat) => typeof cat.name === 'string' && Array.isArray(cat.items)
                 );
                 data.categories = validCategories.length > 0 ? validCategories : undefined;
+            }
+        }
+
+        if (data.todos !== undefined) {
+            if (!Array.isArray(data.todos)) {
+                console.warn('AI returned malformed todos, ignoring suggestions.');
+                data.todos = undefined;
+            } else {
+                const validTodos = data.todos.filter(
+                    (todo): todo is string => typeof todo === 'string' && todo.trim().length > 0
+                ).map((todo) => todo.trim());
+                data.todos = validTodos.length > 0 ? validTodos : undefined;
             }
         }
 
@@ -113,6 +124,8 @@ export const generateListContent = async (prompt: string, modelOverride?: string
             const raw = error.message.toLowerCase();
             if (raw.includes("api key not valid") || raw.includes("api_key_invalid")) {
                 errorMessage = "Ogiltig API-nyckel för AI-tjänsten. Vänligen kontrollera dina inställningar.";
+            } else if (raw.includes("403") || raw.includes("access_denied") || raw.includes("permission denied")) {
+                errorMessage = "Åtkomst nekad till Gemini API. Kontrollera API-nyckelns begränsningar och att Generative Language API är tillåtet för projektet.";
             } else if (raw.includes("fetch failed") || raw.includes("network error") || raw.includes("failed to fetch")) {
                 errorMessage = "Nätverksfel: Kunde inte ansluta till AI-tjänsten. Kontrollera din internetanslutning.";
             } else if (raw.includes("503") || raw.includes("high demand") || raw.includes("unavailable")) {

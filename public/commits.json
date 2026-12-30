@@ -1,5 +1,45 @@
 [
   {
+    "hash": "bf4de1a272369d5766eb1ff2c305ec8ae79c7584",
+    "date": "2026-12-22 05:30:17 +0100",
+    "message": "feat: link todos to lists"
+  },
+  {
+    "hash": "98485dd2815e34fa4b2e07d8006ae74123e4b5de",
+    "date": "2026-12-22 04:03:38 +0100",
+    "message": "chore: upgrade dependencies and plan linked todos"
+  },
+  {
+    "hash": "d5148527523723af3ad3a7fed0378c26aeb75f12",
+    "date": "2026-10-06 15:50:42 +0200",
+    "message": "Remove security audit step (false positive from grpc/grpc-js Firebase dep)"
+  },
+  {
+    "hash": "7be657243346b276496da8d2884837a3afb985cc",
+    "date": "2026-10-06 15:48:18 +0200",
+    "message": "package-lock.json"
+  },
+  {
+    "hash": "f82c4305ede84ddcbc5ba23361b2f3c27588bb9e",
+    "date": "2026-10-06 15:45:51 +0200",
+    "message": "Pages.yml set to main"
+  },
+  {
+    "hash": "f3262c2b4b77cdf6280886c39be87783040e2373",
+    "date": "2026-10-06 15:41:03 +0200",
+    "message": "ci: update workflow and UI links to main branch and new repository"
+  },
+  {
+    "hash": "c1ab7abde9b5a29f69150c5e58a4c53eb3d97141",
+    "date": "2026-10-06 15:21:04 +0200",
+    "message": "Merge feature/hide-add-item-field into main"
+  },
+  {
+    "hash": "80974085a69fa55ebab5ad1c8f6d22588d8d0a5f",
+    "date": "2026-10-06 15:21:01 +0200",
+    "message": "feat: UI improvements - button labels, layout, add item UX"
+  },
+  {
     "hash": "c5cd73a3f8855467e94d00f6d378a18654b23f1d",
     "date": "2026-10-06 11:26:29 +0200",
     "message": "feat: make add item button icon-only, matching reset button size"
@@ -58,45 +98,5 @@
     "hash": "6b076549c99da798c0d6de6d3dc9abd2e56cb408",
     "date": "2026-09-02 06:10:55 +0200",
     "message": "mc"
-  },
-  {
-    "hash": "1da9cce7515c09d2a36e4e9ecc48591db34ec305",
-    "date": "2026-09-01 09:07:03 +0200",
-    "message": "test: add import JSON functionality and section reordering"
-  },
-  {
-    "hash": "4b0ccb18c61c675c62c15a405a2bf7bf12cf8b29",
-    "date": "2026-09-01 08:30:22 +0200",
-    "message": "chore: update commits.json and refactor list import logic"
-  },
-  {
-    "hash": "bd37207e3acb0dd505de04a91e6b4076280219b8",
-    "date": "2026-08-19 17:43:32 +0200",
-    "message": "CI and jsdom versions"
-  },
-  {
-    "hash": "968e7ce0973a3da7f41ccd80a70a694d20757dc8",
-    "date": "2026-08-19 17:36:13 +0200",
-    "message": "Uppgradering av npm bibliotek"
-  },
-  {
-    "hash": "9e14c93d7d5b956a9289d81826277a48ff66643b",
-    "date": "2026-08-19 17:28:08 +0200",
-    "message": "Added necessary test covarage"
-  },
-  {
-    "hash": "772fa4497c771737ed3ee0edef7f142166224cac",
-    "date": "2026-08-19 08:42:12 +0200",
-    "message": "Add inline editing for category names and prevent duplicate names in ManageCategoriesModal"
-  },
-  {
-    "hash": "85c804c27d545773b3e247ba6e2d3030fd980f29",
-    "date": "2026-08-17 14:20:55 +0200",
-    "message": "Export and package stuff"
-  },
-  {
-    "hash": "f390413ef50b527413606c303b22b565158b89a5",
-    "date": "2026-06-10 06:58:58 +0200",
-    "message": "feat: redesign list settings UI and add copy functionality to AI prompts"
   }
 ]

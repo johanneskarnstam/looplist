@@ -8,7 +8,7 @@ import geminiIconUrl from '../assets/gemini.svg';
 interface AIListGeneratorModalProps {
     isOpen: boolean;
     onClose: () => void;
-    onSave: (name: string, items: Item[], categoryId: string, aiPrompt?: string, sections?: Section[]) => Promise<void>;
+    onSave: (name: string, items: Item[], categoryId: string, aiPrompt?: string, sections?: Section[], suggestedTodos?: string[]) => Promise<void>;
     categories: Category[];
     onAddCategory?: (name: string) => Promise<string>;
 }
@@ -18,6 +18,7 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState('');
     const [generatedList, setGeneratedList] = useState<GeneratedList | null>(null);
+    const [includeSuggestedTodos, setIncludeSuggestedTodos] = useState(true);
     const [selectedCategoryId, setSelectedCategoryId] = useState<string>('');
     const [isSaving, setIsSaving] = useState(false);
     const [isCreatingCategory, setIsCreatingCategory] = useState(false);
@@ -26,10 +27,14 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
     const [isErrorDetailsOpen, setIsErrorDetailsOpen] = useState(false);
     const [viewMode, setViewMode] = useState<'flat' | 'categories'>('flat');
     const [selectedModel, setSelectedModel] = useState<string>(() => {
+        const configuredModel = import.meta.env.VITE_GEMINI_MODEL;
+        const defaultModel = AVAILABLE_GEMINI_MODELS[0].id;
         try {
-            return localStorage.getItem('looplist_gemini_model') || import.meta.env.VITE_GEMINI_MODEL || AVAILABLE_GEMINI_MODELS[0].id;
+            const storedModel = localStorage.getItem('looplist_gemini_model');
+            const preferredModel = storedModel || configuredModel;
+            return AVAILABLE_GEMINI_MODELS.find((model) => model.id === preferredModel)?.id || defaultModel;
         } catch {
-            return import.meta.env.VITE_GEMINI_MODEL || AVAILABLE_GEMINI_MODELS[0].id;
+            return AVAILABLE_GEMINI_MODELS.find((model) => model.id === configuredModel)?.id || defaultModel;
         }
     });
 
@@ -123,6 +128,7 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
         try {
             const result = await generateListContent(prompt, selectedModel);
             setGeneratedList(result);
+            setIncludeSuggestedTodos(Boolean(result.todos?.length));
             // Auto-select categories view if AI returned categories
             setViewMode(result.categories && result.categories.length > 0 ? 'categories' : 'flat');
         } catch (err) {
@@ -204,7 +210,8 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
                 }));
             }
 
-            await onSave(generatedList.title, formattedItems, targetCategoryId, prompt, sections);
+            const suggestedTodos = includeSuggestedTodos ? generatedList.todos ?? [] : [];
+            await onSave(generatedList.title, formattedItems, targetCategoryId, prompt, sections, suggestedTodos);
             handleClose();
         } catch (err) {
             setError('Kunde inte spara listan. Vänligen försök igen.');
@@ -258,7 +265,7 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
                         <div className="space-y-3">
                             {!generatedList && (
                                 <p className="text-sm text-gray-600 dark:text-gray-400">
-                                    Beskriv vilken typ av lista du vill skapa, till exempel &quot;Packlista för weekend i Sthlm&quot; eller &quot;Ingredienser för lasagne&quot;.
+                                    Beskriv vilken typ av lista du vill skapa. AI kan även föreslå separata uppgifter att göra, som att vattna blommorna inför en resa.
                                 </p>
                             )}
 
@@ -439,6 +446,31 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
                                                 </li>
                                             ))}
                                         </ul>
+                                    )}
+
+                                    {generatedList.todos && generatedList.todos.length > 0 && (
+                                        <div className="mt-5 border-t border-purple-200 pt-4 dark:border-purple-800">
+                                            <label className="flex items-center gap-2 text-sm font-semibold text-gray-800 dark:text-gray-100">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={includeSuggestedTodos}
+                                                    onChange={(event) => setIncludeSuggestedTodos(event.target.checked)}
+                                                    className="h-4 w-4 rounded border-gray-300 text-purple-600 focus:ring-purple-500"
+                                                />
+                                                Föreslagna uppgifter
+                                            </label>
+                                            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                                                Sparas som Att göra-uppgifter kopplade till listan.
+                                            </p>
+                                            <ul className="mt-2 space-y-1.5">
+                                                {generatedList.todos.map((todo, index) => (
+                                                    <li key={`${todo}-${index}`} className="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
+                                                        <span className="text-purple-500">•</span>
+                                                        <span>{todo}</span>
+                                                    </li>
+                                                ))}
+                                            </ul>
+                                        </div>
                                     )}
                                 </div>
 
