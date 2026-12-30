@@ -1,12 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { useNavigate } from 'react-router-dom';
-import { Folder, ChevronRight, Plus, Layers, Archive, ArchiveRestore, Trash2 } from 'lucide-react';
+import { Folder, ChevronRight, Plus, Layers, Archive, ArchiveRestore, Trash2, Sparkles } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Modal } from './Modal';
 import { SessionPicker } from './SessionPicker';
-import geminiIconUrl from '../assets/gemini.svg';
-
 import { CombinationCard } from './CombinationCard';
 import { CombinationEditor } from './CombinationEditor';
 import { ListCombination, Item, Section } from '../types';
@@ -149,7 +147,7 @@ export const CategoryView: React.FC = React.memo(() => {
                     className="p-2.5 rounded-xl bg-white dark:bg-gray-800 border-2 border-purple-100 dark:border-purple-900 shadow-sm hover:shadow-md hover:border-purple-300 dark:hover:border-purple-700 transition-all group shrink-0"
                     title="Skapa med AI"
                 >
-                    <img src={geminiIconUrl} alt="Gemini" className="w-5 h-5 group-hover:scale-110 transition-transform duration-300" />
+                    <Sparkles className="w-5 h-5 group-hover:scale-110 transition-transform duration-300" aria-hidden="true" />
                 </button>
             </div>
 

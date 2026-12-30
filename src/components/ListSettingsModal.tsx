@@ -1,12 +1,11 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pin, EyeOff, RotateCcw, Download, Trash2, ChevronDown, Check, Copy, GripVertical, Edit2 } from 'lucide-react';
+import { Pin, EyeOff, RotateCcw, Download, Trash2, ChevronDown, Check, Copy, GripVertical, Edit2, Sparkles } from 'lucide-react';
 import { DndContext, closestCenter, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import type { List, ListSettings } from '../types';
 import { Modal } from './Modal';
-import geminiIconUrl from '../assets/gemini.svg';
 import type { SortMode } from '../utils/itemUtils';
 
 interface ListSettingsModalProps {
@@ -181,9 +180,9 @@ export const ListSettingsModal: React.FC<ListSettingsModalProps> = ({
             {list.settings?.isAIGenerated && (
                 <div className="mb-4 p-4 bg-gradient-to-br from-purple-50 to-indigo-50 dark:from-purple-900/20 dark:to-indigo-900/10 border border-purple-200/60 dark:border-purple-700/40 rounded-2xl space-y-3 animate-in fade-in slide-in-from-top-2 duration-300">
                     <div className="flex items-center gap-2">
-                        <img src={geminiIconUrl} alt="Gemini" className="w-5 h-5 drop-shadow-sm" />
+                        <Sparkles className="w-5 h-5 text-purple-600 dark:text-purple-300" aria-hidden="true" />
                         <span className="text-sm font-semibold text-purple-700 dark:text-purple-300">
-                            {t('lists.settings.ai.generatedBy', 'Skapad med Gemini AI')}
+                            {t('lists.settings.ai.generatedBy', 'Skapad med AI')}
                         </span>
                     </div>
                     {list.settings.aiPrompt && (

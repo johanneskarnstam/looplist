@@ -80,12 +80,13 @@ A mobile-first Progressive Web App for managing reusable, recurring lists — bu
 - **Import a list** from JSON with real-time validation and error messages
 - **Import items from another list** — search your existing lists, select individual items, optionally create a new section for the imported items
 
-### AI List Generation (Gemini)
-- Describe a list in natural language and let **Google Gemini** generate the items automatically
-- Powered by `@google/generative-ai` with `gemini-3.8-flash`
+### AI List Generation (Groq)
+- Describe a list in natural language and let **Groq** generate the items automatically
+- Uses Groq Chat Completions with `openai/gpt-oss-20b`
 - Preview and edit the generated items before saving
 - Create a new category inline from the AI modal
 - Generated lists are tagged with the original prompt for future reference
+- The app calls Groq directly from the browser for internal use. The Groq API key is visible in the published JavaScript bundle; use a server-side proxy before opening the app to untrusted users.
 
 ### Voice Input
 - Dictate list items using the **Web Speech API** (browser support required)
@@ -140,7 +141,7 @@ A mobile-first Progressive Web App for managing reusable, recurring lists — bu
 | State | React Context API |
 | Backend / DB | Firebase Firestore (real-time) |
 | Auth | Firebase Authentication (Google Sign-In) |
-| AI | Google Gemini (`@google/generative-ai`) |
+| AI | Groq Chat Completions API (direct browser request) |
 | i18n | i18next + react-i18next |
 | PWA | vite-plugin-pwa + Workbox |
 | Testing | Vitest + React Testing Library |
@@ -164,7 +165,7 @@ npm install
 
 ### Environment Variables
 
-Copy `.env.example` to `.env` and fill in your Firebase and Gemini credentials:
+Copy `.env.example` to `.env` and fill in your Firebase and Groq credentials:
 
 ```bash
 cp .env.example .env
@@ -179,8 +180,8 @@ VITE_FIREBASE_PROJECT_ID=...
 VITE_FIREBASE_STORAGE_BUCKET=...
 VITE_FIREBASE_MESSAGING_SENDER_ID=...
 VITE_FIREBASE_APP_ID=...
-VITE_GEMINI_KEY=...          # Gemini API key for AI list generation
-VITE_GEMINI_MODEL=gemini-3.8-flash   # optional
+VITE_GROQ_API_KEY=...        # Groq API key; exposed in the public browser bundle
+VITE_GROQ_MODEL=openai/gpt-oss-20b
 ```
 
 ### Development
@@ -263,7 +264,7 @@ src/
 │   ├── useMigrateLocalStorage.ts # One-time localStorage -> Firestore migration
 │   └── useVoiceInput.ts        # Web Speech API hook
 ├── services/
-│   └── aiService.ts            # Google Gemini API integration
+│   └── aiService.ts            # Groq Chat Completions integration
 └── components/
     ├── Layout.tsx               # App shell (header, sidebar, nav)
     ├── Sidebar.tsx              # Desktop sidebar navigation

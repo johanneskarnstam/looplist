@@ -1,7 +1,7 @@
 {
   "name": "looplist",
   "private": true,
-  "version": "11.2.1",
+  "version": "11.3.0",
   "type": "module",
   "scripts": {
     "dev": "node scripts/generate-commits.js && vite",
@@ -19,7 +19,6 @@
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
-    "@google/generative-ai": "^0.24.1",
     "@tailwindcss/vite": "^4.3.5",
     "clsx": "^2.1.1",
     "firebase": "^13.5.1",

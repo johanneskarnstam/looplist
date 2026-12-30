@@ -1,10 +1,7 @@
-import { GoogleGenerativeAI } from '@google/generative-ai';
-
-// Initialize the API with the key from environment variables
-// Using VITE_GEMINI_KEY as requested, with fallback to VITE_GEMINI_API_KEY
-const apiKey = import.meta.env.VITE_GEMINI_KEY || import.meta.env.VITE_GEMINI_API_KEY || '';
-
-const genAI = new GoogleGenerativeAI(apiKey);
+// This client-side key is public in the built app; direct access is intentional for internal use.
+const apiKey = import.meta.env.VITE_GROQ_API_KEY || '';
+const defaultModel = 'openai/gpt-oss-20b';
+const groqEndpoint = 'https://api.groq.com/openai/v1/chat/completions';
 
 export interface GeneratedCategory {
     name: string;
@@ -34,115 +31,166 @@ export interface AIModelOption {
     description: string;
 }
 
-export const AVAILABLE_GEMINI_MODELS: AIModelOption[] = [
-    { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash', description: 'Nyast & smartast' },
+export const AVAILABLE_GROQ_MODELS: AIModelOption[] = [
+    { id: 'openai/gpt-oss-20b', name: 'GPT-OSS 20B', description: 'Strukturerat JSON' },
 ];
+
+const systemInstruction = `Du är en expert på att skapa strukturerade listor. Ta hänsyn till alla detaljer i användarens prompt.
+"items" ska innehålla saker som användaren vill samla eller komma ihåg. Föreslå också relevanta praktiska uppgifter att utföra före eller under aktiviteten i "todos". Hitta inte på uppgifter som saknar relevans.
+Gruppera innehållet i 2–5 kategorier när det finns en naturlig gruppering; annars ska "categories" vara en tom array.
+Svara endast enligt det angivna JSON-schemat. Använd tomma arrayer för "categories" och "todos" när det inte finns några relevanta förslag.`;
+
+const generatedListSchema = {
+    type: 'object',
+    properties: {
+        title: { type: 'string' },
+        items: { type: 'array', items: { type: 'string' } },
+        categories: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    name: { type: 'string' },
+                    items: { type: 'array', items: { type: 'string' } },
+                },
+                required: ['name', 'items'],
+                additionalProperties: false,
+            },
+        },
+        todos: { type: 'array', items: { type: 'string' } },
+    },
+    required: ['title', 'items', 'categories', 'todos'],
+    additionalProperties: false,
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const getErrorMessage = (status: number): string => {
+    if (status === 401) return 'Groq avvisade API-nyckeln. Kontrollera VITE_GROQ_API_KEY.';
+    if (status === 403) return 'Groq nekade åtkomst. Kontrollera kontots åtkomst till den valda modellen.';
+    if (status === 404) return 'Groq hittade inte modellen. Kontrollera modellnamnet och att modellen är tillgänglig.';
+    if (status === 429) return 'Groqs användningsgräns har nåtts. Vänta en stund och försök igen.';
+    if (status === 402) return 'Groq kräver en giltig betalningsmetod eller tillgänglig användningskvot.';
+    if (status >= 500) return 'Groq är tillfälligt otillgängligt. Försök igen senare.';
+    return 'Groq kunde inte generera listan. Kontrollera inställningarna och försök igen.';
+};
+
+const normalizeGeneratedList = (value: unknown): GeneratedList => {
+    if (!isRecord(value) || typeof value.title !== 'string' || !value.title.trim() ||
+        !Array.isArray(value.items) || !value.items.every((item) => typeof item === 'string')) {
+        throw new AIError('AI:n returnerade ett ogiltigt listformat.');
+    }
+
+    const result: GeneratedList = {
+        title: value.title.trim(),
+        items: value.items,
+    };
+
+    if (Array.isArray(value.categories)) {
+        const validCategories = value.categories.filter(
+            (category): category is { name: string; items: string[] } =>
+                isRecord(category) &&
+                typeof category.name === 'string' &&
+                Array.isArray(category.items) &&
+                category.items.every((item) => typeof item === 'string')
+        );
+        if (validCategories.length > 0) {
+            result.categories = validCategories;
+        }
+    }
+
+    if (Array.isArray(value.todos)) {
+        const validTodos = value.todos
+            .filter((todo): todo is string => typeof todo === 'string' && todo.trim().length > 0)
+            .map((todo) => todo.trim());
+        if (validTodos.length > 0) {
+            result.todos = validTodos;
+        }
+    }
+
+    return result;
+};
 
 export const generateListContent = async (prompt: string, modelOverride?: string): Promise<GeneratedList> => {
     if (!apiKey) {
-        throw new Error("Ingen API-nyckel hittades. Vänligen lägg till VITE_GEMINI_KEY i din .env-fil.");
+        throw new AIError('Groq API-nyckel saknas. Ange VITE_GROQ_API_KEY i .env och bygg om appen.');
     }
 
     try {
-        const modelName = modelOverride || import.meta.env.VITE_GEMINI_MODEL || "gemini-3.8-flash";
-        const model = genAI.getGenerativeModel({
-            model: modelName,
-            systemInstruction: 'Du är en expert på att skapa strukturerade listor. Ta hänsyn till alla detaljer i användarens prompt. Svara ALLTID med ett strikt JSON-objekt. "items" ska innehålla saker som användaren vill samla eller komma ihåg. Föreslå också relevanta praktiska uppgifter att utföra före eller under aktiviteten, som separata strängar i det valfria fältet "todos". Hitta inte på uppgifter som saknar relevans; utelämna "todos" om det inte finns några naturliga uppgifter. Håll uppgifterna åtskilda från "items". Om listans innehåll logiskt kan grupperas i 2–5 kategorier, inkludera ett "categories"-fält. Om ingen tydlig gruppering finns, utelämna "categories". Format: { "title": string, "items": string[], "categories"?: [{ "name": string, "items": string[] }], "todos"?: string[] }. Ge inga förklaringar eller annan text, bara JSON.'
+        const model = modelOverride || import.meta.env.VITE_GROQ_MODEL || defaultModel;
+        const response = await fetch(groqEndpoint, {
+            method: 'POST',
+            headers: {
+                Authorization: `Bearer ${apiKey}`,
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+                model,
+                messages: [
+                    { role: 'system', content: systemInstruction },
+                    { role: 'user', content: prompt },
+                ],
+                response_format: {
+                    type: 'json_schema',
+                    json_schema: {
+                        name: 'generated_list',
+                        strict: true,
+                        schema: generatedListSchema,
+                    },
+                },
+                max_completion_tokens: 2048,
+            }),
         });
 
-        const result = await model.generateContent(prompt);
-        const responseText = result.response.text();
-
-        // Extract JSON from potential markdown blocks in case the model wraps it still
-        const jsonMatch = responseText.match(/```(?:json)?\s*([\s\S]*?)\s*```/) || [null, responseText];
-        const jsonString = jsonMatch[1].trim();
-
-        const data = JSON.parse(jsonString) as GeneratedList;
-
-        if (!data.title || !Array.isArray(data.items)) {
-            throw new Error("Invalid response format from AI.");
-        }
-
-        // Validate categories if present
-        if (data.categories !== undefined) {
-            if (!Array.isArray(data.categories)) {
-                // Malformed categories – strip them and fall back to flat
-                console.warn('AI returned malformed categories, falling back to flat list.');
-                data.categories = undefined;
-            } else {
-                // Ensure each category has name and items array
-                const validCategories = data.categories.filter(
-                    (cat) => typeof cat.name === 'string' && Array.isArray(cat.items)
-                );
-                data.categories = validCategories.length > 0 ? validCategories : undefined;
+        const responseText = await response.text();
+        let responseBody: unknown;
+        try {
+            responseBody = JSON.parse(responseText);
+        } catch {
+            if (!response.ok) {
+                throw new AIError(getErrorMessage(response.status), responseText);
             }
+            throw new AIError('Groq returnerade ett svar som inte var giltig JSON.', responseText);
         }
 
-        if (data.todos !== undefined) {
-            if (!Array.isArray(data.todos)) {
-                console.warn('AI returned malformed todos, ignoring suggestions.');
-                data.todos = undefined;
-            } else {
-                const validTodos = data.todos.filter(
-                    (todo): todo is string => typeof todo === 'string' && todo.trim().length > 0
-                ).map((todo) => todo.trim());
-                data.todos = validTodos.length > 0 ? validTodos : undefined;
-            }
+        if (!response.ok) {
+            const apiMessage = isRecord(responseBody) && isRecord(responseBody.error) &&
+                typeof responseBody.error.message === 'string'
+                ? responseBody.error.message
+                : responseText;
+            throw new AIError(getErrorMessage(response.status), apiMessage);
         }
 
-        return data;
+        const content = isRecord(responseBody) &&
+            Array.isArray(responseBody.choices) &&
+            isRecord(responseBody.choices[0]) &&
+            isRecord(responseBody.choices[0].message)
+            ? responseBody.choices[0].message.content
+            : undefined;
+
+        if (typeof content !== 'string') {
+            throw new AIError('Groq returnerade inget listinnehåll.', responseText);
+        }
+
+        let generatedData: unknown;
+        try {
+            generatedData = JSON.parse(content);
+        } catch {
+            throw new AIError('Groq returnerade ett svar som inte var giltig JSON.', content);
+        }
+
+        return normalizeGeneratedList(generatedData);
     } catch (error) {
-        console.error("Error generating list with AI:", error);
-        
-        let rawDetails = '';
+        if (error instanceof AIError) {
+            throw error;
+        }
+        if (error instanceof TypeError) {
+            throw new AIError('Nätverksfel: kunde inte ansluta till Groq API.', error.message);
+        }
         if (error instanceof Error) {
-            rawDetails = error.message;
-        } else if (typeof error === 'object' && error !== null) {
-            try {
-                rawDetails = JSON.stringify(error, null, 2);
-            } catch {
-                rawDetails = String(error);
-            }
-        } else {
-            rawDetails = String(error);
+            throw new AIError('Ett oväntat fel uppstod vid kontakt med Groq.', error.message);
         }
-
-        // Extract embedded JSON error object if returned inside error string
-        const jsonSub = rawDetails.match(/\{[\s\S]*\}/);
-        if (jsonSub) {
-            try {
-                const parsed = JSON.parse(jsonSub[0]);
-                rawDetails = JSON.stringify(parsed, null, 2);
-            } catch {
-                // keep original rawDetails
-            }
-        }
-
-        let errorMessage = "Kunde inte generera lista. Kontrollera din prompt eller försök igen senare.";
-        
-        if (error instanceof Error) {
-            const raw = error.message.toLowerCase();
-            if (raw.includes("api key not valid") || raw.includes("api_key_invalid")) {
-                errorMessage = "Ogiltig API-nyckel för AI-tjänsten. Vänligen kontrollera dina inställningar.";
-            } else if (raw.includes("403") || raw.includes("access_denied") || raw.includes("permission denied")) {
-                errorMessage = "Åtkomst nekad till Gemini API. Kontrollera API-nyckelns begränsningar och att Generative Language API är tillåtet för projektet.";
-            } else if (raw.includes("fetch failed") || raw.includes("network error") || raw.includes("failed to fetch")) {
-                errorMessage = "Nätverksfel: Kunde inte ansluta till AI-tjänsten. Kontrollera din internetanslutning.";
-            } else if (raw.includes("503") || raw.includes("high demand") || raw.includes("unavailable")) {
-                errorMessage = "Modellen är tillfälligt överbelastad (503 High Demand). Vänligen vänta en stund och försök igen.";
-            } else if (raw.includes("429") || raw.includes("quota") || raw.includes("too many requests")) {
-                errorMessage = "Servern är överbelastad just nu. Vänligen vänta en liten stund och försök igen.";
-            } else if (raw.includes("safety") || raw.includes("blocked")) {
-                errorMessage = "Din förfrågan blockades av säkerhetsskäl. Försök att formulera om texten.";
-            } else if (raw.includes("invalid response format") || raw.includes("json")) {
-                errorMessage = "AI:n returnerade ett format vi inte kunde förstå. Vänligen försök med en annan beskrivning.";
-            } else if (error.message.length < 100) {
-                // If it's a relatively short error message, we can show it directly,
-                // but we clean up potential google prefixes
-                errorMessage = error.message.replace(/\[GoogleGenerativeAI Error\]:\s*/i, '');
-            }
-        }
-        
-        throw new AIError(errorMessage, rawDetails);
+        throw new AIError('Ett oväntat fel uppstod vid kontakt med Groq.', String(error));
     }
 };

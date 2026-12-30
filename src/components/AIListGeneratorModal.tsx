@@ -1,9 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { X, Folder, Loader2, Wand2, AlertTriangle, Sparkles, Mic, MicOff, ChevronDown } from 'lucide-react';
 import { Category, Item, Section } from '../types';
-import { generateListContent, GeneratedList, AVAILABLE_GEMINI_MODELS } from '../services/aiService';
+import { generateListContent, GeneratedList, AVAILABLE_GROQ_MODELS } from '../services/aiService';
 import { useVoiceInput } from '../hooks/useVoiceInput';
-import geminiIconUrl from '../assets/gemini.svg';
 
 interface AIListGeneratorModalProps {
     isOpen: boolean;
@@ -27,14 +26,14 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
     const [isErrorDetailsOpen, setIsErrorDetailsOpen] = useState(false);
     const [viewMode, setViewMode] = useState<'flat' | 'categories'>('flat');
     const [selectedModel, setSelectedModel] = useState<string>(() => {
-        const configuredModel = import.meta.env.VITE_GEMINI_MODEL;
-        const defaultModel = AVAILABLE_GEMINI_MODELS[0].id;
+        const configuredModel = import.meta.env.VITE_GROQ_MODEL;
+        const defaultModel = AVAILABLE_GROQ_MODELS[0].id;
         try {
-            const storedModel = localStorage.getItem('looplist_gemini_model');
+            const storedModel = localStorage.getItem('looplist_groq_model');
             const preferredModel = storedModel || configuredModel;
-            return AVAILABLE_GEMINI_MODELS.find((model) => model.id === preferredModel)?.id || defaultModel;
+            return AVAILABLE_GROQ_MODELS.find((model) => model.id === preferredModel)?.id || defaultModel;
         } catch {
-            return AVAILABLE_GEMINI_MODELS.find((model) => model.id === configuredModel)?.id || defaultModel;
+            return AVAILABLE_GROQ_MODELS.find((model) => model.id === configuredModel)?.id || defaultModel;
         }
     });
 
@@ -50,7 +49,7 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
     const handleModelChange = (modelId: string) => {
         setSelectedModel(modelId);
         try {
-            localStorage.setItem('looplist_gemini_model', modelId);
+            localStorage.setItem('looplist_groq_model', modelId);
         } catch {
             // ignore
         }
@@ -228,7 +227,7 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
                     {/* Header */}
                     <div className="flex items-center justify-between mb-4 gap-2 flex-wrap">
                         <div className="flex items-center gap-2">
-                            <img src={geminiIconUrl} alt="Gemini" className="w-5 h-5 drop-shadow-sm" />
+                            <Sparkles className="w-5 h-5 text-purple-600 dark:text-purple-300" aria-hidden="true" />
                             <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">
                                 Skapa lista med AI
                             </h3>
@@ -243,7 +242,7 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
                                     disabled={isLoading || isSaving}
                                     className="text-xs bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800 rounded-lg pl-2.5 pr-7 py-1.5 font-medium outline-none focus:ring-2 focus:ring-purple-500 appearance-none cursor-pointer hover:bg-purple-100 dark:hover:bg-purple-900/50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                                 >
-                                    {AVAILABLE_GEMINI_MODELS.map((m) => (
+                                    {AVAILABLE_GROQ_MODELS.map((m) => (
                                         <option key={m.id} value={m.id}>
                                             {m.name} ({m.description})
                                         </option>

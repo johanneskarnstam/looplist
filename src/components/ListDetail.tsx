@@ -6,14 +6,13 @@ import { DndContext, closestCenter, pointerWithin, KeyboardSensor, PointerSensor
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { SortableItem } from './SortableItem';
-import { Plus, ChevronLeft, Settings, RotateCcw, ChevronDown, Trash2, Edit2, Pin, EyeOff, FolderInput, MoreVertical, Copy, Check, Download, Archive, ArchiveRestore, Upload, GripVertical } from 'lucide-react';
+import { Plus, ChevronLeft, Settings, RotateCcw, ChevronDown, Trash2, Edit2, Pin, EyeOff, FolderInput, MoreVertical, Copy, Check, Download, Archive, ArchiveRestore, Upload, GripVertical, Sparkles } from 'lucide-react';
 import { v4 as uuidv4 } from 'uuid';
 import { Modal } from './Modal';
 import { ImportFromListModal } from './ImportFromListModal';
 import { ExportListModal } from './ExportListModal';
 import { ImportJsonToListModal } from './ImportJsonToListModal';
 import { ListTodoSection } from './ListTodoSection';
-import geminiIconUrl from '../assets/gemini.svg';
 import { sortAndFilterItems, groupItemsBySection, type SortMode } from '../utils/itemUtils';
 import { toLocalISOString, getNextFullHour, buildGoogleCalendarUrl } from '../utils/calendarUtils';
 
@@ -1279,9 +1278,9 @@ export const ListDetail: React.FC = React.memo(() => {
                     {list?.settings?.isAIGenerated && (
                         <div className="mb-4 p-4 bg-gradient-to-br from-purple-50 to-indigo-50 dark:from-purple-900/20 dark:to-indigo-900/10 border border-purple-200/60 dark:border-purple-700/40 rounded-2xl space-y-3 animate-in fade-in slide-in-from-top-2 duration-300">
                             <div className="flex items-center gap-2">
-                                <img src={geminiIconUrl} alt="Gemini" className="w-5 h-5 drop-shadow-sm" />
+                                <Sparkles className="w-5 h-5 text-purple-600 dark:text-purple-300" aria-hidden="true" />
                                 <span className="text-sm font-semibold text-purple-700 dark:text-purple-300">
-                                    {t('lists.settings.ai.generatedBy', 'Skapad med Gemini AI')}
+                                    {t('lists.settings.ai.generatedBy', 'Skapad med AI')}
                                 </span>
                             </div>
                             {list.settings.aiPrompt && (
