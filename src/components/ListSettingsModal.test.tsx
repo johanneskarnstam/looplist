@@ -42,8 +42,6 @@ vi.mock('@dnd-kit/sortable', async () => {
     };
 });
 
-vi.mock('../assets/gemini.svg', () => ({ default: 'gemini.svg' }));
-
 const mockList: List = {
     id: 'list-1',
     name: 'My Test List',
@@ -131,7 +129,7 @@ describe('ListSettingsModal', () => {
             settings: { ...mockList.settings, isAIGenerated: true, aiPrompt: 'Test prompt' },
         };
         render(<ListSettingsModal {...baseProps} list={aiList} />);
-        expect(screen.getByText('Skapad med Gemini AI')).toBeDefined();
+        expect(screen.getByText('Skapad med AI')).toBeDefined();
         expect(screen.getByText(/Test prompt/)).toBeDefined();
     });
 });

@@ -12,11 +12,6 @@ vi.mock('../services/aiService', async (importOriginal) => {
     };
 });
 
-// Mock assets
-vi.mock('../assets/gemini.svg', () => ({
-    default: 'mock-svg-url'
-}));
-
 const mockStartListening = vi.fn();
 const mockStopListening = vi.fn();
 const mockResetTranscript = vi.fn();
@@ -40,7 +35,7 @@ describe('AIListGeneratorModal', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
-        localStorage.removeItem('looplist_gemini_model');
+        localStorage.removeItem('looplist_groq_model');
         mockVoiceState = {
             isListening: false,
             transcript: '',
@@ -94,7 +89,7 @@ describe('AIListGeneratorModal', () => {
         });
     });
 
-    it('uses the active Gemini model from the model selector', async () => {
+    it('uses the active Groq model from the model selector', async () => {
         vi.mocked(aiService.generateListContent).mockResolvedValue({
             title: 'Test List',
             items: ['Item 1']
@@ -110,7 +105,7 @@ describe('AIListGeneratorModal', () => {
         );
 
         const modelSelect = screen.getByLabelText('Välj AI-modell');
-        expect(modelSelect).toHaveValue('gemini-3.8-flash');
+        expect(modelSelect).toHaveValue('openai/gpt-oss-20b');
         expect(modelSelect.querySelectorAll('option')).toHaveLength(1);
 
         const textarea = screen.getByPlaceholderText(/Ex: Packlista för en snowboardresa/);
@@ -120,12 +115,12 @@ describe('AIListGeneratorModal', () => {
         fireEvent.click(generateButton);
 
         await waitFor(() => {
-            expect(aiService.generateListContent).toHaveBeenCalledWith('Model test', 'gemini-3.8-flash');
+            expect(aiService.generateListContent).toHaveBeenCalledWith('Model test', 'openai/gpt-oss-20b');
         });
     });
 
-    it('falls back to the active Gemini model when an outdated model is saved', async () => {
-        localStorage.setItem('looplist_gemini_model', 'gemini-2.5-flash');
+    it('falls back to the active Groq model when an outdated model is saved', async () => {
+        localStorage.setItem('looplist_groq_model', 'old-model');
 
         render(
             <AIListGeneratorModal
@@ -136,7 +131,7 @@ describe('AIListGeneratorModal', () => {
             />
         );
 
-        expect(screen.getByLabelText('Välj AI-modell')).toHaveValue('gemini-3.8-flash');
+        expect(screen.getByLabelText('Välj AI-modell')).toHaveValue('openai/gpt-oss-20b');
     });
 
     it('saves suggested todos with the generated list by default', async () => {

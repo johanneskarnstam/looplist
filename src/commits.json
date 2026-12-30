@@ -1,5 +1,15 @@
 [
   {
+    "hash": "5c7205458befdc554c49631a2ed4d35108118682",
+    "date": "2026-12-30 08:18:23 +0100",
+    "message": "fix: avoid duplicate items when undoing deletion (#8)"
+  },
+  {
+    "hash": "79ebab865eee08bcbbfec10b282faf4f4c67c344",
+    "date": "2026-12-30 07:59:34 +0100",
+    "message": "feat: include AI-suggested todos (#7)"
+  },
+  {
     "hash": "bf4de1a272369d5766eb1ff2c305ec8ae79c7584",
     "date": "2026-12-22 05:30:17 +0100",
     "message": "feat: link todos to lists"
@@ -88,15 +98,5 @@
     "hash": "7f98d98a2e2b4936555cba9d33f0d4f86d9fc987",
     "date": "2026-09-02 06:46:12 +0200",
     "message": "refactor: extract utils, split ListSettingsModal, add 31 tests"
-  },
-  {
-    "hash": "6c3d467951e6ecc165988ed5d961dd1738ac6b6e",
-    "date": "2026-09-02 06:20:36 +0200",
-    "message": "feat: add section collapse and item counter to list view"
-  },
-  {
-    "hash": "6b076549c99da798c0d6de6d3dc9abd2e56cb408",
-    "date": "2026-09-02 06:10:55 +0200",
-    "message": "mc"
   }
 ]

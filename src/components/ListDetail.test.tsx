@@ -75,6 +75,7 @@ vi.mock('lucide-react', () => ({
     AlertTriangle: () => <div />,
     RefreshCw: () => <div />,
     GripVertical: () => <div data-testid="grip-vertical" />,
+    Sparkles: () => <div />,
     Unlink: () => <div />,
 }));
 
