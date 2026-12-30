@@ -1,5 +1,10 @@
 [
   {
+    "hash": "3954b92b7f8508e47cd24a5d9c4cf1ea32265995",
+    "date": "2026-12-30 08:56:10 +0100",
+    "message": "feat: replace Gemini with Groq direct client (#9)"
+  },
+  {
     "hash": "5c7205458befdc554c49631a2ed4d35108118682",
     "date": "2026-12-30 08:18:23 +0100",
     "message": "fix: avoid duplicate items when undoing deletion (#8)"
@@ -93,10 +98,5 @@
     "hash": "3331e6ed6118f525cb5d6fd1378a7f603f2d58c0",
     "date": "2026-09-02 07:21:57 +0200",
     "message": "feat: lägg till WhatsNewModal för att visa användare de senaste ändringarna"
-  },
-  {
-    "hash": "7f98d98a2e2b4936555cba9d33f0d4f86d9fc987",
-    "date": "2026-09-02 06:46:12 +0200",
-    "message": "refactor: extract utils, split ListSettingsModal, add 31 tests"
   }
 ]

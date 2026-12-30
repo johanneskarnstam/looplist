@@ -36,6 +36,7 @@ export const AVAILABLE_GROQ_MODELS: AIModelOption[] = [
 ];
 
 const systemInstruction = `Du är en expert på att skapa strukturerade listor. Ta hänsyn till alla detaljer i användarens prompt.
+"title", alla saker i "items", kategorinamn och kategoriernas saker samt alla "todos" ska alltid skrivas på naturlig svenska, oavsett vilket språk användarens prompt är skriven på. Översätt innehållet till svenska och behåll egennamn.
 "items" ska innehålla saker som användaren vill samla eller komma ihåg. Föreslå också relevanta praktiska uppgifter att utföra före eller under aktiviteten i "todos". Hitta inte på uppgifter som saknar relevans.
 Gruppera innehållet i 2–5 kategorier när det finns en naturlig gruppering; annars ska "categories" vara en tom array.
 Svara endast enligt det angivna JSON-schemat. Använd tomma arrayer för "categories" och "todos" när det inte finns några relevanta förslag.`;
