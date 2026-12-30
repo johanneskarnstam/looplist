@@ -173,6 +173,55 @@ describe('AIListGeneratorModal', () => {
         });
     });
 
+    it('lets the user exclude individual suggested items and todos before saving', async () => {
+        vi.mocked(aiService.generateListContent).mockResolvedValue({
+            title: 'Weekend trip',
+            items: ['Passport', 'Socks'],
+            categories: [{ name: 'Essentials', items: ['Passport', 'Socks'] }],
+            todos: ['Water the plants', 'Take out the trash'],
+        });
+        mockOnSave.mockResolvedValue(undefined);
+
+        render(
+            <AIListGeneratorModal
+                isOpen={true}
+                onClose={mockOnClose}
+                onSave={mockOnSave}
+                categories={mockCategories}
+            />
+        );
+
+        fireEvent.change(screen.getByPlaceholderText(/Ex: Packlista för en snowboardresa/), {
+            target: { value: 'Weekend trip' },
+        });
+        fireEvent.click(screen.getByText('Generera list-förslag'));
+
+        const passportCheckbox = await screen.findByRole('checkbox', { name: 'Ta med: Passport' });
+        const socksCheckbox = screen.getByRole('checkbox', { name: 'Ta med: Socks' });
+        const waterCheckbox = screen.getByRole('checkbox', { name: 'Ta med uppgift: Water the plants' });
+        expect(passportCheckbox).toBeChecked();
+        expect(socksCheckbox).toBeChecked();
+        expect(waterCheckbox).toBeChecked();
+
+        fireEvent.click(socksCheckbox);
+        fireEvent.click(screen.getByText('Platt lista'));
+        expect(screen.getByRole('checkbox', { name: 'Ta med: Socks' })).not.toBeChecked();
+        fireEvent.click(screen.getByText('Med kategorier'));
+        fireEvent.click(waterCheckbox);
+        fireEvent.click(screen.getByText('Spara i mina listor'));
+
+        await waitFor(() => {
+            expect(mockOnSave).toHaveBeenCalledWith(
+                'Weekend trip',
+                [expect.objectContaining({ text: 'Passport', completed: false, sectionId: expect.any(String) })],
+                'cat1',
+                'Weekend trip',
+                [expect.objectContaining({ name: 'Essentials', order: 0 })],
+                ['Take out the trash']
+            );
+        });
+    });
+
     it('does not save AI-suggested todos when they are unchecked', async () => {
         vi.mocked(aiService.generateListContent).mockResolvedValue({
             title: 'Weekend trip',

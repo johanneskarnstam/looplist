@@ -57,6 +57,7 @@ describe('aiService - generateListContent', () => {
 
         const request = JSON.parse(mockFetch.mock.calls[0][1].body);
         expect(request.model).toBe('openai/gpt-oss-20b');
+        expect(request.messages[0].content).toContain('oavsett vilket språk användarens prompt är skriven på');
         expect(request.messages).toEqual([
             expect.objectContaining({ role: 'system' }),
             { role: 'user', content: 'a shopping list' },

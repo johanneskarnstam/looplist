@@ -1,8 +1,56 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { X, Folder, Loader2, Wand2, AlertTriangle, Sparkles, Mic, MicOff, ChevronDown } from 'lucide-react';
+import { Check, X, Folder, Loader2, Wand2, AlertTriangle, Sparkles, Mic, MicOff, ChevronDown } from 'lucide-react';
 import { Category, Item, Section } from '../types';
 import { generateListContent, GeneratedList, AVAILABLE_GROQ_MODELS } from '../services/aiService';
 import { useVoiceInput } from '../hooks/useVoiceInput';
+
+type CheckboxState = boolean | 'mixed';
+
+interface RoundCheckboxProps {
+    label: string;
+    checked: CheckboxState;
+    onChange: () => void;
+}
+
+const RoundCheckbox: React.FC<RoundCheckboxProps> = ({ label, checked, onChange }) => (
+    <button
+        type="button"
+        role="checkbox"
+        aria-checked={checked}
+        aria-label={label}
+        onClick={onChange}
+        className={`flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full border-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-2 ${
+            checked === true
+                ? 'border-purple-600 bg-purple-600 text-white'
+                : checked === 'mixed'
+                    ? 'border-purple-600 bg-purple-100 text-purple-700 dark:bg-purple-900 dark:text-purple-200'
+                    : 'border-gray-300 text-transparent hover:border-purple-500 dark:border-gray-600'
+        }`}
+    >
+        {checked === true ? <Check size={12} strokeWidth={3} aria-hidden="true" /> : checked === 'mixed' ? <span aria-hidden="true">−</span> : null}
+    </button>
+);
+
+const getItemSelectionKeys = (items: string[], occurrences = new Map<string, number>) =>
+    items.map((item) => {
+        const normalizedItem = item.trim().toLowerCase();
+        const occurrence = occurrences.get(normalizedItem) ?? 0;
+        occurrences.set(normalizedItem, occurrence + 1);
+        return JSON.stringify([normalizedItem, occurrence]);
+    });
+
+const getCategoryItemSelectionKeys = (categories: GeneratedList['categories']) => {
+    const occurrences = new Map<string, number>();
+    return (categories ?? []).map((category) => getItemSelectionKeys(category.items, occurrences));
+};
+
+const getGeneratedItemSelectionKeys = (generatedList: GeneratedList) => {
+    const categoryKeys = getCategoryItemSelectionKeys(generatedList.categories);
+    return new Set([
+        ...getItemSelectionKeys(generatedList.items),
+        ...categoryKeys.flat(),
+    ]);
+};
 
 interface AIListGeneratorModalProps {
     isOpen: boolean;
@@ -17,7 +65,8 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState('');
     const [generatedList, setGeneratedList] = useState<GeneratedList | null>(null);
-    const [includeSuggestedTodos, setIncludeSuggestedTodos] = useState(true);
+    const [includedItemKeys, setIncludedItemKeys] = useState<Set<string>>(new Set());
+    const [includedTodoIndexes, setIncludedTodoIndexes] = useState<Set<number>>(new Set());
     const [selectedCategoryId, setSelectedCategoryId] = useState<string>('');
     const [isSaving, setIsSaving] = useState(false);
     const [isCreatingCategory, setIsCreatingCategory] = useState(false);
@@ -57,6 +106,30 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
 
     const basePromptRef = useRef('');
     const { isListening, transcript, startListening, stopListening, resetTranscript, hasSupport } = useVoiceInput();
+
+    const toggleItemSelection = (key: string) => {
+        setIncludedItemKeys((current) => {
+            const next = new Set(current);
+            if (next.has(key)) {
+                next.delete(key);
+            } else {
+                next.add(key);
+            }
+            return next;
+        });
+    };
+
+    const toggleTodoSelection = (index: number) => {
+        setIncludedTodoIndexes((current) => {
+            const next = new Set(current);
+            if (next.has(index)) {
+                next.delete(index);
+            } else {
+                next.add(index);
+            }
+            return next;
+        });
+    };
 
     useEffect(() => {
         if (isListening && transcript) {
@@ -103,6 +176,8 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
         setErrorDetails(null);
         setIsErrorDetailsOpen(false);
         setGeneratedList(null);
+        setIncludedItemKeys(new Set());
+        setIncludedTodoIndexes(new Set());
         setIsLoading(false);
         setIsCreatingCategory(false);
         setNewCategoryName('');
@@ -123,11 +198,14 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
         setErrorDetails(null);
         setIsErrorDetailsOpen(false);
         setGeneratedList(null);
+        setIncludedItemKeys(new Set());
+        setIncludedTodoIndexes(new Set());
 
         try {
             const result = await generateListContent(prompt, selectedModel);
             setGeneratedList(result);
-            setIncludeSuggestedTodos(Boolean(result.todos?.length));
+            setIncludedItemKeys(getGeneratedItemSelectionKeys(result));
+            setIncludedTodoIndexes(new Set((result.todos ?? []).map((_, index) => index)));
             // Auto-select categories view if AI returned categories
             setViewMode(result.categories && result.categories.length > 0 ? 'categories' : 'flat');
         } catch (err) {
@@ -185,31 +263,42 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
             let sections: Section[] | undefined;
             let formattedItems: Item[];
 
-            if (viewMode === 'categories' && generatedList.categories && generatedList.categories.length > 0) {
-                // Build Section objects
-                sections = generatedList.categories.map((cat, i) => ({
+            const generatedCategories = generatedList.categories;
+            if (viewMode === 'categories' && generatedCategories && generatedCategories.length > 0) {
+                const categoryItemKeys = getCategoryItemSelectionKeys(generatedCategories);
+                const selectedCategories = generatedCategories
+                    .map((category, categoryIndex) => ({
+                        category,
+                        items: category.items.filter((_, itemIndex) =>
+                            includedItemKeys.has(categoryItemKeys[categoryIndex][itemIndex])
+                        ),
+                    }))
+                    .filter(({ items }) => items.length > 0);
+
+                sections = selectedCategories.map(({ category }, i) => ({
                     id: crypto.randomUUID(),
-                    name: cat.name,
+                    name: category.name,
                     order: i,
                 }));
-                // Assign sectionId to each item
-                formattedItems = generatedList.categories.flatMap((cat, catIdx) =>
-                    cat.items.map(text => ({
+                formattedItems = selectedCategories.flatMap(({ items }, categoryIndex) =>
+                    items.map(text => ({
                         id: crypto.randomUUID(),
                         text,
                         completed: false,
-                        sectionId: sections![catIdx].id,
+                        sectionId: sections![categoryIndex].id,
                     }))
                 );
             } else {
-                formattedItems = generatedList.items.map(text => ({
-                    id: crypto.randomUUID(),
-                    text,
-                    completed: false
-                }));
+                const flatItemKeys = getItemSelectionKeys(generatedList.items);
+                formattedItems = generatedList.items.flatMap((text, index) =>
+                    includedItemKeys.has(flatItemKeys[index])
+                        ? [{ id: crypto.randomUUID(), text, completed: false }]
+                        : []
+                );
             }
 
-            const suggestedTodos = includeSuggestedTodos ? generatedList.todos ?? [] : [];
+            const suggestedTodos = (generatedList.todos ?? [])
+                .filter((_, index) => includedTodoIndexes.has(index));
             await onSave(generatedList.title, formattedItems, targetCategoryId, prompt, sections, suggestedTodos);
             handleClose();
         } catch (err) {
@@ -220,10 +309,20 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
         }
     };
 
+    const categoryItemSelectionKeys = getCategoryItemSelectionKeys(generatedList?.categories);
+    const flatItemSelectionKeys = generatedList ? getItemSelectionKeys(generatedList.items) : [];
+    const suggestedTodos = generatedList?.todos ?? [];
+    const selectedTodoCount = suggestedTodos.filter((_, index) => includedTodoIndexes.has(index)).length;
+    const todoSelectionState: CheckboxState = selectedTodoCount === 0
+        ? false
+        : selectedTodoCount === suggestedTodos.length
+            ? true
+            : 'mixed';
+
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-            <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-xl max-w-2xl w-full overflow-hidden transform transition-all">
-                <div className="p-6">
+            <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden transform transition-all">
+                <div className="p-6 flex-1 min-h-0 overflow-y-auto custom-scrollbar">
                     {/* Header */}
                     <div className="flex items-center justify-between mb-4 gap-2 flex-wrap">
                         <div className="flex items-center gap-2">
@@ -420,15 +519,19 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
 
                                     {viewMode === 'categories' && generatedList.categories && generatedList.categories.length > 0 ? (
                                         <div className="space-y-4 max-h-60 overflow-y-auto pr-2 custom-scrollbar">
-                                            {generatedList.categories.map((cat) => (
+                                            {generatedList.categories.map((cat, categoryIndex) => (
                                                 <div key={cat.name}>
                                                     <h5 className="text-xs font-semibold uppercase tracking-wider text-purple-600 dark:text-purple-400 mb-1.5">
                                                         {cat.name}
                                                     </h5>
                                                     <ul className="space-y-1.5">
                                                         {cat.items.map((item, i) => (
-                                                            <li key={i} className="flex items-start gap-2">
-                                                                <span className="text-purple-400 mt-1 flex-shrink-0">•</span>
+                                                            <li key={i} className="flex items-center gap-2">
+                                                                <RoundCheckbox
+                                                                    label={`Ta med: ${item}`}
+                                                                    checked={includedItemKeys.has(categoryItemSelectionKeys[categoryIndex][i])}
+                                                                    onChange={() => toggleItemSelection(categoryItemSelectionKeys[categoryIndex][i])}
+                                                                />
                                                                 <span className="text-gray-700 dark:text-gray-300 text-sm">{item}</span>
                                                             </li>
                                                         ))}
@@ -439,8 +542,12 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
                                     ) : (
                                         <ul className="space-y-2 max-h-60 overflow-y-auto pr-2 custom-scrollbar">
                                             {generatedList.items.map((item, index) => (
-                                                <li key={index} className="flex items-start gap-2">
-                                                    <span className="text-purple-500 mt-1 flex-shrink-0">•</span>
+                                                <li key={index} className="flex items-center gap-2">
+                                                    <RoundCheckbox
+                                                        label={`Ta med: ${item}`}
+                                                        checked={includedItemKeys.has(flatItemSelectionKeys[index])}
+                                                        onChange={() => toggleItemSelection(flatItemSelectionKeys[index])}
+                                                    />
                                                     <span className="text-gray-700 dark:text-gray-300 text-sm">{item}</span>
                                                 </li>
                                             ))}
@@ -449,22 +556,29 @@ export const AIListGeneratorModal: React.FC<AIListGeneratorModalProps> = ({ isOp
 
                                     {generatedList.todos && generatedList.todos.length > 0 && (
                                         <div className="mt-5 border-t border-purple-200 pt-4 dark:border-purple-800">
-                                            <label className="flex items-center gap-2 text-sm font-semibold text-gray-800 dark:text-gray-100">
-                                                <input
-                                                    type="checkbox"
-                                                    checked={includeSuggestedTodos}
-                                                    onChange={(event) => setIncludeSuggestedTodos(event.target.checked)}
-                                                    className="h-4 w-4 rounded border-gray-300 text-purple-600 focus:ring-purple-500"
+                                            <div className="flex items-center gap-2 text-sm font-semibold text-gray-800 dark:text-gray-100">
+                                                <RoundCheckbox
+                                                    label="Föreslagna uppgifter"
+                                                    checked={todoSelectionState}
+                                                    onChange={() => setIncludedTodoIndexes(
+                                                        selectedTodoCount === suggestedTodos.length
+                                                            ? new Set()
+                                                            : new Set(suggestedTodos.map((_, index) => index))
+                                                    )}
                                                 />
                                                 Föreslagna uppgifter
-                                            </label>
+                                            </div>
                                             <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
                                                 Sparas som Att göra-uppgifter kopplade till listan.
                                             </p>
                                             <ul className="mt-2 space-y-1.5">
                                                 {generatedList.todos.map((todo, index) => (
-                                                    <li key={`${todo}-${index}`} className="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
-                                                        <span className="text-purple-500">•</span>
+                                                    <li key={`${todo}-${index}`} className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+                                                        <RoundCheckbox
+                                                            label={`Ta med uppgift: ${todo}`}
+                                                            checked={includedTodoIndexes.has(index)}
+                                                            onChange={() => toggleTodoSelection(index)}
+                                                        />
                                                         <span>{todo}</span>
                                                     </li>
                                                 ))}
